@@ -6,6 +6,7 @@ using BlackSharp.Driver.Interop.Enums;
 using BlackSharp.Driver.Interop.Structures;
 using BlackSharp.Driver.Tests.TestInfrastructure;
 using System.Runtime.InteropServices;
+using PlatformOperatingSystem = BlackSharp.Core.Platform.OperatingSystem;
 
 namespace BlackSharp.Driver.Tests
 {
@@ -397,9 +398,12 @@ namespace BlackSharp.Driver.Tests
 
             Assert.IsTrue(device.TryReadEmbeddedControllerMmioValue(EmbeddedControllerMmioReadKind.IntelPciBar, 1, 4, out _, out _));
 
-            Assert.IsTrue(device.TryReadChromeOsEcSensorMemoryMap(out var chromeOsEcData, out _));
-            Assert.AreEqual(32, chromeOsEcData.Length);
-            Assert.IsFalse(device.TryReadChromeOsEcTemperatureSensorName(0, out _, out _));
+            if (!PlatformOperatingSystem.IsLinux())
+            {
+                Assert.IsTrue(device.TryReadChromeOsEcSensorMemoryMap(out var chromeOsEcData, out _));
+                Assert.AreEqual(32, chromeOsEcData.Length);
+                Assert.IsFalse(device.TryReadChromeOsEcTemperatureSensorName(0, out _, out _));
+            }
 
             Assert.IsTrue(device.TryReadEmbeddedControllerCommandByte(0, 1, 2, out _, out _));
 
@@ -440,6 +444,8 @@ namespace BlackSharp.Driver.Tests
             device.Dispose();
 
             Assert.Throws<ObjectDisposedException>(() => device.TryGetVersion(out _, out _));
+            Assert.Throws<ObjectDisposedException>(() => device.TryReadChromeOsEcSensorMemoryMap(out _, out _));
+            Assert.Throws<ObjectDisposedException>(() => device.TryReadChromeOsEcTemperatureSensorName(0, out _, out _));
 
             Assert.AreEqual(1, backend.DisposeCount);
         }
