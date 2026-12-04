@@ -1,0 +1,1 @@
+﻿Synthetic manifest entry for package verification.

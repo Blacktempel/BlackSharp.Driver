@@ -1,0 +1,10 @@
+﻿<Project>
+
+  <Import Project="$(MSBuildThisFileDirectory)..\Directory.Build.props" />
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\TestCultureInitializer.cs"
+             Link="TestCultureInitializer.cs" />
+  </ItemGroup>
+
+</Project>

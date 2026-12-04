@@ -1,0 +1,77 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/CI-CD/" />
+  <Folder Name="/CI-CD/Scripts/">
+    <File Path=".github/scripts/Stage-DriverWindowsArtifacts.ps1" />
+    <File Path=".github/scripts/Test-MicrosoftSignedHawkDriver.ps1" />
+  </Folder>
+  <Folder Name="/CI-CD/Workflows/">
+    <File Path=".github/workflows/build-driver-artifacts.yml" />
+    <File Path=".github/workflows/build.yml" />
+    <File Path=".github/workflows/codeql.yml" />
+    <File Path=".github/workflows/release.yml" />
+    <File Path=".github/workflows/stale.yml" />
+  </Folder>
+  <Folder Name="/Documentation/">
+    <File Path="CONTRIBUTING.md" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/Driver/">
+    <Project Path="BlackSharp.Driver/BlackSharp.Driver.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="HAWK/HAWK.vcxproj" Id="0446f76b-c149-4621-b17c-897103b89898" />
+  </Folder>
+  <Folder Name="/Linux/">
+    <File Path="BlackSharp.Kernel.Linux/Makefile" />
+    <File Path="BlackSharp.Kernel.Linux/README.md" />
+    <File Path="BlackSharp.Native.Linux/CMakeLists.txt" />
+  </Folder>
+  <Folder Name="/Linux/VSCode/">
+    <File Path=".vscode/extensions.json" />
+    <File Path=".vscode/launch.json" />
+    <File Path=".vscode/settings.json" />
+    <File Path=".vscode/tasks.json" />
+  </Folder>
+  <Folder Name="/Misc/">
+    <File Path=".editorconfig" />
+    <File Path=".gitattributes" />
+    <File Path=".gitignore" />
+    <File Path="Directory.Build.props" />
+    <File Path="packages.config" />
+  </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="Tools/BlackSharp.Tools.DriverIntegrityGenerator/BlackSharp.Tools.DriverIntegrityGenerator.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="Tools/BlackSharp.Tools.DriverPackageVerifier/BlackSharp.Tools.DriverPackageVerifier.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/UnitTests/">
+    <File Path="UnitTests/CodeCoverage.runsettings" />
+    <Project Path="UnitTests/BlackSharp.Driver.Tests/BlackSharp.Driver.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="UnitTests/BlackSharp.Tools.DriverIntegrityGenerator.Tests/BlackSharp.Tools.DriverIntegrityGenerator.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="UnitTests/BlackSharp.Tools.DriverPackageVerifier.Tests/BlackSharp.Tools.DriverPackageVerifier.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/UnitTests/Native/">
+    <File Path="UnitTests/Native/CMakeLists.txt" />
+    <File Path="UnitTests/Native/NativePolicyTests.cpp" />
+  </Folder>
+  <Folder Name="/Version/">
+    <File Path="Versions/DKMS.VERSION" />
+    <File Path="Versions/DRIVER.VERSION" />
+    <File Path="Versions/HAWK.VERSION" />
+    <File Path="Versions/HAWK_SIGNED.VERSION" />
+    <File Path="Versions/LINUX_NATIVE.VERSION" />
+  </Folder>
+</Solution>

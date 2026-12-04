@@ -1,0 +1,9 @@
+﻿{
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "cmake.buildDirectory": "${workspaceFolder}/BlackSharp.Driver/obj/native-linux/Debug",
+  "cmake.buildType": "Debug",
+  "cmake.configureOnOpen": false,
+  "cmake.sourceDirectory": "${workspaceFolder}/BlackSharp.Native.Linux",
+  "dotnet.defaultSolution": "BlackSharp.Driver.slnx",
+  "files.eol": "\r\n"
+}

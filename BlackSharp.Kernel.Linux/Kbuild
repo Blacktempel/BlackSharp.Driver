@@ -1,0 +1,24 @@
+blacksharp_version_file := $(firstword $(wildcard $(src)/VERSION $(src)/../Versions/DKMS.VERSION))
+blacksharp_version := $(strip $(shell cat $(blacksharp_version_file)))
+blacksharp_version_parts := $(subst ., ,$(blacksharp_version))
+
+ifeq ($(words $(blacksharp_version_parts)),3)
+else
+$(error Missing or invalid BlackSharp DKMS VERSION file)
+endif
+
+ccflags-y += -I$(src)/include
+ifeq ($(blacksharp_version_file),$(src)/../Versions/DKMS.VERSION)
+ccflags-y += -I$(src)/../Shared/include
+endif
+
+ccflags-y += -DBLACKSHARP_MODULE_VERSION_MAJOR=$(word 1,$(blacksharp_version_parts))U
+ccflags-y += -DBLACKSHARP_MODULE_VERSION_MINOR=$(word 2,$(blacksharp_version_parts))U
+ccflags-y += -DBLACKSHARP_MODULE_VERSION_PATCH=$(word 3,$(blacksharp_version_parts))U
+ccflags-y += -DBLACKSHARP_MODULE_VERSION=\"$(blacksharp_version)\"
+
+obj-m += blacksharp_hw.o
+blacksharp_hw-y := src/blacksharp_hw_main.o src/blacksharp_superio.o src/blacksharp_legion_ec.o
+
+obj-m += blacksharp_i801.o
+blacksharp_i801-y := src/blacksharp_i801_main.o

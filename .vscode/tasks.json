@@ -1,0 +1,70 @@
+﻿{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Linux: Build managed and native driver",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/BlackSharp.Driver/BlackSharp.Driver.csproj",
+        "--configuration",
+        "Debug",
+        "--framework",
+        "net10.0",
+        "--property:Platform=x64",
+        "--property:PlatformTarget=x64",
+        "--property:BuildLinuxNativeBackend=true"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Linux: Configure native backend",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "-S",
+        "${workspaceFolder}/BlackSharp.Native.Linux",
+        "-B",
+        "${workspaceFolder}/BlackSharp.Driver/obj/native-linux/Debug",
+        "-DCMAKE_BUILD_TYPE=Debug",
+        "-DBUILD_TESTING=ON"
+      ],
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Linux: Build native backend",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "${workspaceFolder}/BlackSharp.Driver/obj/native-linux/Debug",
+        "--config",
+        "Debug"
+      ],
+      "dependsOrder": "sequence",
+      "dependsOn": "Linux: Configure native backend",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Linux: Test native backend",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--test-dir",
+        "${workspaceFolder}/BlackSharp.Driver/obj/native-linux/Debug",
+        "--output-on-failure",
+        "--build-config",
+        "Debug"
+      ],
+      "dependsOrder": "sequence",
+      "dependsOn": "Linux: Build native backend",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

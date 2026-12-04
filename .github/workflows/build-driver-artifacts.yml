@@ -1,0 +1,756 @@
+﻿name: Build Driver and Attestation Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      cab_only:
+        description: Build only the unsigned HAWK CAB for Microsoft attestation
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      skip_attestation:
+        description: Omit the unsigned attestation package from the Windows native artifact
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      HAWK_TEST_CERTIFICATE_PFX_BASE64:
+        required: true
+      HAWK_TEST_CERTIFICATE_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: driver-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+env:
+  CONFIGURATION: Release
+  PLATFORM: x64
+  TEST_FRAMEWORKS: net8.0 net9.0 net10.0 net11.0
+  WDK_NUGET_VERSION: '10.0.28000.1839'
+  WINDOWS_TARGET_PLATFORM_VERSION: '10.0.28000.0'
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  linux_native:
+    name: Linux native x64
+    if: ${{ !inputs.cab_only }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build Linux native backend and DKMS source package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)" dotnet msbuild ./BlackSharp.Driver/BlackSharp.Driver.csproj \
+            "-t:BuildAndEmbedLinuxNativeBackend;BuildAndEmbedLinuxDkmsPackage" \
+            -p:Configuration="$CONFIGURATION" \
+            -p:Platform="$PLATFORM" \
+            -p:TargetFramework=net10.0 \
+            -p:BuildLinuxNativeBackend=true
+
+      - name: Verify Linux native backend
+        shell: bash
+        run: |
+          native_library="./BlackSharp.Driver/obj/native-linux/$CONFIGURATION/libBlackSharp.NativeHardware.so"
+          embedded_resource="$native_library.gz"
+          dkms_archive="./BlackSharp.Driver/Resources/BlackSharp.Kernel.Linux.zip"
+
+          test -s "$native_library"
+          test -s "$embedded_resource"
+          # Verify every context-lifetime export required by the managed native backend.
+          for symbol in blacksharp_backend_create blacksharp_backend_control blacksharp_backend_destroy; do
+            readelf --wide --dyn-syms "$native_library" | grep -F "$symbol" >/dev/null
+          done
+          if ldd "$native_library" | grep -E 'libstdc\+\+|libgcc_s' >/dev/null; then
+            echo 'Linux backend unexpectedly depends on a shared C++ runtime.' >&2
+            exit 1
+          fi
+          gzip --test "$embedded_resource"
+          test -s "$dkms_archive"
+          unzip -t "$dkms_archive"
+          test "$(unzip -p "$dkms_archive" VERSION | tr -d '\r\n')" = "$(tr -d '\r\n' < ./Versions/DKMS.VERSION)"
+          ctest \
+            --test-dir "./BlackSharp.Driver/obj/native-linux/$CONFIGURATION" \
+            --output-on-failure \
+            --no-tests=error
+
+      - name: Pack Linux native artifact
+        shell: bash
+        run: |
+          cd "./BlackSharp.Driver/obj/native-linux/$CONFIGURATION"
+          7z a -t7z -m0=LZMA2 -mx=9 "$RUNNER_TEMP/BlackSharp.Driver-linux-native-x64.7z" \
+            libBlackSharp.NativeHardware.so libBlackSharp.NativeHardware.so.gz
+
+      - name: Upload Linux native artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ runner.temp }}/BlackSharp.Driver-linux-native-x64.7z
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  windows_native:
+    name: Windows native x64 and attestation
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache WDK build packages
+        id: cache-wdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages
+          key: wdk-${{ runner.os }}-${{ runner.arch }}-${{ env.WDK_NUGET_VERSION }}-${{ hashFiles('packages.config') }}
+
+      - name: Set up NuGet
+        if: steps.cache-wdk.outputs.cache-hit != 'true'
+        uses: nuget/setup-nuget@fd55a6f3b34392fa83fde1454582407d8c714123 # v4.0
+        with:
+          nuget-version: '7.6.0'
+
+      - name: Restore WDK build packages
+        if: steps.cache-wdk.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          nuget restore .\packages.config `
+            -PackagesDirectory .\packages `
+            -NonInteractive
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "WDK package restore failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Validate WDK build packages
+        shell: pwsh
+        run: |
+          $wdkPackageDirectory = Join-Path $env:GITHUB_WORKSPACE (
+            "packages\Microsoft.Windows.WDK.x64.$env:WDK_NUGET_VERSION"
+          )
+          $wdkProps = Join-Path $wdkPackageDirectory (
+            'build\native\Microsoft.Windows.WDK.x64.props'
+          )
+          $sdkPackageDirectory = Join-Path $env:GITHUB_WORKSPACE (
+            "packages\Microsoft.Windows.SDK.CPP.$env:WDK_NUGET_VERSION"
+          )
+          $signTool = Join-Path $sdkPackageDirectory (
+            "c\bin\$env:WINDOWS_TARGET_PLATFORM_VERSION\x64\signtool.exe"
+          )
+          $inf2Cat = Join-Path $wdkPackageDirectory (
+            "c\bin\$env:WINDOWS_TARGET_PLATFORM_VERSION\x86\Inf2Cat.exe"
+          )
+          $ntddkHeader = Get-ChildItem `
+            -LiteralPath $wdkPackageDirectory `
+            -Filter 'ntddk.h' `
+            -Recurse `
+            -File `
+            -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+
+          if (-not (Test-Path -LiteralPath $wdkProps)) {
+            throw "WDK MSBuild integration was not restored: $wdkProps"
+          }
+
+          if (-not (Test-Path -LiteralPath $signTool)) {
+            throw "SignTool was not restored: $signTool"
+          }
+
+          if (-not (Test-Path -LiteralPath $inf2Cat)) {
+            throw "Inf2Cat was not restored: $inf2Cat"
+          }
+
+          if (-not $ntddkHeader) {
+            throw "The restored WDK package does not contain ntddk.h: $wdkPackageDirectory"
+          }
+
+          Write-Host "Using WDK package: $wdkPackageDirectory"
+          Write-Host "Kernel headers: $($ntddkHeader.DirectoryName)"
+
+      - name: Materialize test-signing certificate
+        if: ${{ !inputs.cab_only }}
+        shell: pwsh
+        env:
+          HAWK_TEST_CERTIFICATE_PFX_BASE64: ${{ secrets.HAWK_TEST_CERTIFICATE_PFX_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HAWK_TEST_CERTIFICATE_PFX_BASE64)) {
+            throw 'The HAWK_TEST_CERTIFICATE_PFX_BASE64 repository secret is not configured.'
+          }
+
+          try {
+            $privateCertificateBytes =
+              [Convert]::FromBase64String($env:HAWK_TEST_CERTIFICATE_PFX_BASE64)
+          }
+          catch {
+            throw 'The HAWK_TEST_CERTIFICATE_PFX_BASE64 repository secret is not valid Base64.'
+          }
+
+          $privateCertificatePath = Join-Path $env:RUNNER_TEMP 'HAWK-TestCertificate.pfx'
+          [System.IO.File]::WriteAllBytes(
+            $privateCertificatePath,
+            $privateCertificateBytes
+          )
+          [Array]::Clear(
+            $privateCertificateBytes,
+            0,
+            $privateCertificateBytes.Length
+          )
+
+          "HAWK_TEST_CERTIFICATE_PFX_PATH=$privateCertificatePath" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Validate test-signing certificate
+        if: ${{ !inputs.cab_only }}
+        shell: pwsh
+        env:
+          HAWK_TEST_CERTIFICATE_PASSWORD: ${{ secrets.HAWK_TEST_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HAWK_TEST_CERTIFICATE_PASSWORD)) {
+            throw 'The HAWK_TEST_CERTIFICATE_PASSWORD repository secret is not configured.'
+          }
+
+          $publicCertificatePath = Join-Path $env:GITHUB_WORKSPACE 'TestCert.cer'
+          $privateCertificatePath = $env:HAWK_TEST_CERTIFICATE_PFX_PATH
+          $publicCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $publicCertificatePath
+          )
+          $privateCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $privateCertificatePath,
+            $env:HAWK_TEST_CERTIFICATE_PASSWORD,
+            [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
+          )
+
+          if (-not $privateCertificate.HasPrivateKey) {
+            throw 'The committed HAWK test certificate has no private key.'
+          }
+
+          if ($publicCertificate.Thumbprint -ne $privateCertificate.Thumbprint) {
+            throw 'The committed CER and PFX files do not contain the same certificate.'
+          }
+
+          if ($publicCertificate.NotAfter -le (Get-Date)) {
+            throw 'The committed HAWK test certificate has expired.'
+          }
+
+      - name: Build unsigned native driver
+        shell: pwsh
+        run: |
+          $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $visualStudioDirectory = & $vsWhere `
+            -latest `
+            -products * `
+            -requires Microsoft.Component.MSBuild `
+            -property installationPath
+          $msBuild = Join-Path $visualStudioDirectory (
+            'MSBuild\Current\Bin\amd64\MSBuild.exe'
+          )
+
+          & $msBuild .\HAWK\HAWK.vcxproj `
+            /m `
+            /t:Rebuild `
+            /p:Configuration=$env:CONFIGURATION `
+            /p:Platform=$env:PLATFORM `
+            /p:WindowsTargetPlatformVersion=$env:WINDOWS_TARGET_PLATFORM_VERSION `
+            /p:EnableTestSigning=false
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Native driver build failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Create unsigned attestation package
+        if: ${{ inputs.cab_only || !inputs.skip_attestation }}
+        shell: pwsh
+        run: |
+          & .\HAWK\attestation-package.ps1 `
+            -Configuration $env:CONFIGURATION `
+            -Platform $env:PLATFORM `
+            -WdkBinRoot (Join-Path $env:GITHUB_WORKSPACE (
+              "packages\Microsoft.Windows.WDK.x64.$env:WDK_NUGET_VERSION\c\bin"
+            ))
+
+      - name: Upload unsigned attestation CAB
+        if: ${{ inputs.cab_only }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: HAWK/package/${{ env.PLATFORM }}/${{ env.CONFIGURATION }}/Driver_Attestation.cab
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summarize attestation CAB
+        if: ${{ inputs.cab_only }}
+        shell: pwsh
+        run: |
+          $hawkVersion = (Get-Content -LiteralPath '.\Versions\HAWK.VERSION' -Raw).Trim()
+          @(
+            '### Unsigned HAWK attestation CAB'
+            ''
+            "- HAWK version: $hawkVersion"
+            "- Source commit: $env:GITHUB_SHA"
+            '- Artifact: Driver_Attestation.cab'
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Test-sign runtime driver
+        if: ${{ !inputs.cab_only }}
+        shell: pwsh
+        env:
+          HAWK_TEST_CERTIFICATE_PASSWORD: ${{ secrets.HAWK_TEST_CERTIFICATE_PASSWORD }}
+        run: |
+          $sdkPackageDirectory = Join-Path $env:GITHUB_WORKSPACE (
+            "packages\Microsoft.Windows.SDK.CPP.$env:WDK_NUGET_VERSION"
+          )
+          $signTool = Join-Path $sdkPackageDirectory (
+            "c\bin\$env:WINDOWS_TARGET_PLATFORM_VERSION\x64\signtool.exe"
+          )
+          $driverPath = Join-Path $env:GITHUB_WORKSPACE (
+            "$env:PLATFORM\$env:CONFIGURATION\HAWK.sys"
+          )
+          $privateCertificatePath = $env:HAWK_TEST_CERTIFICATE_PFX_PATH
+          $publicCertificatePath = Join-Path $env:GITHUB_WORKSPACE 'TestCert.cer'
+
+          & $signTool sign `
+            /fd SHA256 `
+            /f $privateCertificatePath `
+            /p $env:HAWK_TEST_CERTIFICATE_PASSWORD `
+            /v `
+            $driverPath
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Driver test-signing failed with exit code $LASTEXITCODE."
+          }
+
+          $expectedCertificate =
+            [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+              $publicCertificatePath
+            )
+          $signature = Get-AuthenticodeSignature -LiteralPath $driverPath
+
+          if (
+            -not $signature.SignerCertificate -or
+            $signature.SignerCertificate.Thumbprint -ne $expectedCertificate.Thumbprint
+          ) {
+            throw 'Driver signature verification failed.'
+          }
+
+      - name: Stage Windows native artifacts
+        if: ${{ !inputs.cab_only }}
+        shell: pwsh
+        env:
+          SKIP_ATTESTATION: ${{ inputs.skip_attestation }}
+        run: |
+          & .\.github\scripts\Stage-DriverWindowsArtifacts.ps1 `
+            -RepositoryDirectory $env:GITHUB_WORKSPACE `
+            -ArtifactsDirectory (Join-Path $env:RUNNER_TEMP 'artifacts') `
+            -TestCertificatePath (Join-Path $env:GITHUB_WORKSPACE 'TestCert.cer') `
+            -Configuration $env:CONFIGURATION `
+            -Platform $env:PLATFORM `
+            -SkipAttestation:($env:SKIP_ATTESTATION -eq 'true')
+
+      - name: Remove materialized test-signing certificate
+        if: ${{ always() && !inputs.cab_only }}
+        shell: pwsh
+        run: |
+          if (
+            -not [string]::IsNullOrWhiteSpace($env:HAWK_TEST_CERTIFICATE_PFX_PATH) -and
+            (Test-Path -LiteralPath $env:HAWK_TEST_CERTIFICATE_PFX_PATH -PathType Leaf)
+          ) {
+            Remove-Item -LiteralPath $env:HAWK_TEST_CERTIFICATE_PFX_PATH -Force
+          }
+
+      - name: Pack Windows native artifact
+        if: ${{ !inputs.cab_only }}
+        shell: pwsh
+        run: |
+          Set-Location (Join-Path $env:RUNNER_TEMP 'artifacts\BlackSharp.Driver-windows-native-x64')
+          $archive = Join-Path $env:RUNNER_TEMP 'BlackSharp.Driver-windows-native-x64.7z'
+          & "$env:ProgramFiles\7-Zip\7z.exe" a -t7z -m0=LZMA2 -mx=9 $archive .
+
+      - name: Upload Windows native artifact
+        if: ${{ !inputs.cab_only }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ runner.temp }}/BlackSharp.Driver-windows-native-x64.7z
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  package:
+    name: Cross-platform assemblies and tests
+    if: ${{ !inputs.cab_only }}
+    needs:
+      - linux_native
+      - windows_native
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+          check-latest: false
+          skip-lts-prepass: true
+
+      - name: Install missing .NET test runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtimes=$(dotnet --list-runtimes)
+          extension=sh
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then extension=ps1; fi
+          installer="$RUNNER_TEMP/dotnet-install-test-runtime.$extension"
+
+          # Install the runtime for each test target that the active dotnet host cannot find.
+          for framework in $TEST_FRAMEWORKS; do
+            channel=${framework#net}
+            pattern="^Microsoft\.NETCore\.App ${channel%.*}\.${channel#*.}\.[0-9]+ "
+            if grep -Eq "$pattern" <<< "$runtimes"; then
+              continue
+            fi
+            if [[ ! -f "$installer" ]]; then
+              curl -fsSL --retry 3 "https://raw.githubusercontent.com/dotnet/install-scripts/da3ce11ba63f3dbb0fb835d41bda2665d5c48e84/src/dotnet-install.$extension" -o "$installer"
+            fi
+            if [[ "$extension" == 'ps1' ]]; then
+              pwsh -NoProfile -NonInteractive -File "$installer" -Runtime dotnet -Channel "$channel" -InstallDir "$DOTNET_ROOT" -NoPath -SkipNonVersionedFiles
+            else
+              bash "$installer" --runtime dotnet --channel "$channel" --install-dir "$DOTNET_ROOT" --no-path --skip-non-versioned-files
+            fi
+            runtimes=$(dotnet --list-runtimes)
+            if ! grep -Eq "$pattern" <<< "$runtimes"; then
+              echo "::error::The active dotnet host cannot find the .NET $channel runtime."
+              exit 1
+            fi
+          done
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/packages.config') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Download Linux native artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: BlackSharp.Driver-linux-native-x64.7z
+          path: ${{ runner.temp }}/driver-input/linux
+          skip-decompress: true
+
+      - name: Download Windows native artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: BlackSharp.Driver-windows-native-x64.7z
+          path: ${{ runner.temp }}/driver-input/windows
+          skip-decompress: true
+
+      - name: Stage native inputs for managed build
+        shell: pwsh
+        run: |
+          $linuxSourceDirectory = Join-Path $env:RUNNER_TEMP 'driver-input\linux'
+          $windowsSourceDirectory = Join-Path $env:RUNNER_TEMP 'driver-input\windows'
+          $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+          & $sevenZip x (Join-Path $linuxSourceDirectory 'BlackSharp.Driver-linux-native-x64.7z') "-o$linuxSourceDirectory"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not extract the Linux native artifact.'
+          }
+          & $sevenZip x (Join-Path $windowsSourceDirectory 'BlackSharp.Driver-windows-native-x64.7z') "-o$windowsSourceDirectory"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not extract the Windows native artifact.'
+          }
+
+          $linuxDestinationDirectory = Join-Path $env:GITHUB_WORKSPACE (
+            "BlackSharp.Driver\obj\native-linux\$env:CONFIGURATION"
+          )
+          $windowsSourcePath = Join-Path $env:RUNNER_TEMP (
+            'driver-input\windows\TestSigned\HAWK.sys'
+          )
+          $windowsDestinationPath = Join-Path $env:GITHUB_WORKSPACE (
+            "$env:PLATFORM\$env:CONFIGURATION\HAWK.sys"
+          )
+
+          foreach ($requiredPath in @(
+            (Join-Path $linuxSourceDirectory 'libBlackSharp.NativeHardware.so'),
+            (Join-Path $linuxSourceDirectory 'libBlackSharp.NativeHardware.so.gz'),
+            $windowsSourcePath
+          )) {
+            if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+              throw "Downloaded native driver input is missing: $requiredPath"
+            }
+          }
+
+          New-Item -ItemType Directory -Path $linuxDestinationDirectory -Force | Out-Null
+          New-Item `
+            -ItemType Directory `
+            -Path (Split-Path -Parent $windowsDestinationPath) `
+            -Force |
+            Out-Null
+
+          Copy-Item `
+            -LiteralPath (Join-Path $linuxSourceDirectory 'libBlackSharp.NativeHardware.so') `
+            -Destination $linuxDestinationDirectory `
+            -Force
+          Copy-Item `
+            -LiteralPath (Join-Path $linuxSourceDirectory 'libBlackSharp.NativeHardware.so.gz') `
+            -Destination $linuxDestinationDirectory `
+            -Force
+          Copy-Item `
+            -LiteralPath $windowsSourcePath `
+            -Destination $windowsDestinationPath `
+            -Force
+
+      - name: Restore managed driver and tests
+        shell: pwsh
+        env:
+          UNUSED_SIGNED_DRIVER_PATH: ${{ runner.temp }}\driver-input\no-signed-driver\HAWK.sys
+        run: |
+          dotnet restore .\UnitTests\BlackSharp.Driver.Tests\BlackSharp.Driver.Tests.csproj `
+            --property:Configuration=$env:CONFIGURATION `
+            --property:Platform=$env:PLATFORM `
+            --property:PlatformTarget=x64 `
+            --property:BuildLinuxNativeBackend=false `
+            --property:SkipNativeDriverProjectReference=true `
+            --property:SignedDriverSysPath="$env:UNUSED_SIGNED_DRIVER_PATH" `
+            --property:GeneratePackageOnBuild=false
+
+      - name: Build cross-platform managed driver
+        shell: pwsh
+        env:
+          UNUSED_SIGNED_DRIVER_PATH: ${{ runner.temp }}\driver-input\no-signed-driver\HAWK.sys
+        run: |
+          dotnet build .\BlackSharp.Driver\BlackSharp.Driver.csproj `
+            --configuration $env:CONFIGURATION `
+            --no-restore `
+            --property:Platform=$env:PLATFORM `
+            --property:PlatformTarget=x64 `
+            --property:BuildLinuxNativeBackend=false `
+            --property:SkipNativeDriverProjectReference=true `
+            --property:SignedDriverSysPath="$env:UNUSED_SIGNED_DRIVER_PATH" `
+            --property:GeneratePackageOnBuild=false
+
+      - name: Verify cross-platform managed assemblies
+        shell: pwsh
+        run: |
+          $targetFrameworks = @(
+            'net472'
+            'net481'
+            'netstandard2.0'
+            'net8.0'
+            'net9.0'
+            'net10.0'
+            'net11.0'
+          )
+          $requiredResources = @(
+            'HAWK.sys.gz'
+            'libBlackSharp.NativeHardware.so.gz'
+            'BlackSharp.Kernel.Linux.zip'
+          )
+
+          foreach ($targetFramework in $targetFrameworks) {
+            $assemblyPath = Join-Path $env:GITHUB_WORKSPACE (
+              "BlackSharp.Driver\bin\$env:PLATFORM\$env:CONFIGURATION\$targetFramework\BlackSharp.Driver.dll"
+            )
+
+            if (-not (Test-Path -LiteralPath $assemblyPath -PathType Leaf)) {
+              throw "Managed driver assembly is missing: $assemblyPath"
+            }
+
+            $assemblyStream = [System.IO.File]::OpenRead($assemblyPath)
+            try {
+              $peReader = [System.Reflection.PortableExecutable.PEReader]::new($assemblyStream)
+              try {
+                $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($peReader)
+                $resourceNames = @(
+                  foreach ($handle in $metadata.ManifestResources) {
+                    $metadata.GetString($metadata.GetManifestResource($handle).Name)
+                  }
+                )
+
+                foreach ($requiredResource in $requiredResources) {
+                  if ($resourceNames -notcontains $requiredResource) {
+                    throw "BlackSharp.Driver.dll for $targetFramework is missing manifest resource '$requiredResource'."
+                  }
+                }
+              }
+              finally {
+                $peReader.Dispose()
+              }
+            }
+            finally {
+              $assemblyStream.Dispose()
+            }
+          }
+
+      - name: Run managed unit tests
+        shell: pwsh
+        env:
+          UNUSED_SIGNED_DRIVER_PATH: ${{ runner.temp }}\driver-input\no-signed-driver\HAWK.sys
+        run: |
+          $testProject = '.\UnitTests\BlackSharp.Driver.Tests\BlackSharp.Driver.Tests.csproj'
+          $testDirectory = Split-Path -Parent $testProject
+          $assemblyName = 'BlackSharp.Driver.Tests.dll'
+          $failures = [System.Collections.Generic.List[string]]::new()
+
+          dotnet build $testProject `
+            --configuration $env:CONFIGURATION `
+            --no-restore `
+            --no-dependencies `
+            --property:Platform=$env:PLATFORM `
+            --property:PlatformTarget=x64 `
+            --property:BuildLinuxNativeBackend=false `
+            --property:SkipNativeDriverProjectReference=true `
+            --property:SignedDriverSysPath="$env:UNUSED_SIGNED_DRIVER_PATH" `
+            --property:GeneratePackageOnBuild=false
+
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Managed unit test build failed.'
+          }
+
+          # Locate the test assemblies, including the Windows-only .NET Framework targets.
+          foreach ($framework in (('net472 net481 ' + $env:TEST_FRAMEWORKS) -split ' ')) {
+            $outputDirectory = Join-Path $testDirectory "bin\$env:PLATFORM\$env:CONFIGURATION\$framework"
+            $assemblies = @(
+              Get-ChildItem -LiteralPath $outputDirectory -Recurse -Filter $assemblyName -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -notmatch '[\\/](ref|refint)[\\/]' }
+            )
+
+            if ($assemblies.Count -ne 1) {
+              $failures.Add("$framework assembly discovery")
+              continue
+            }
+
+            dotnet vstest $assemblies[0].FullName /Platform:x64 /Parallel -- RunConfiguration.TreatNoTestsAsError=true
+
+            if ($LASTEXITCODE -ne 0) {
+              $failures.Add("$framework tests")
+            }
+          }
+
+          if ($failures.Count -gt 0) {
+            throw "Managed unit tests failed: $($failures -join ', ')."
+          }
+
+      - name: Run driver tool tests
+        shell: pwsh
+        run: |
+          $toolTests = @('BlackSharp.Tools.DriverIntegrityGenerator.Tests', 'BlackSharp.Tools.DriverPackageVerifier.Tests')
+          $assemblies = @()
+
+          # Build each tool's test project and collect its .NET 10 assembly.
+          foreach ($name in $toolTests) {
+            $directory = Join-Path './UnitTests' $name
+            $project = Join-Path $directory "$name.csproj"
+
+            dotnet build $project --configuration $env:CONFIGURATION "--property:Platform=$env:PLATFORM"
+            if ($LASTEXITCODE -ne 0) {
+              throw "The build for $name failed with exit code $LASTEXITCODE."
+            }
+
+            $assemblies += Join-Path $directory "bin/$env:PLATFORM/$env:CONFIGURATION/net10.0/$name.dll"
+          }
+
+          dotnet vstest @assemblies "/Platform:$env:PLATFORM" /Parallel -- RunConfiguration.TreatNoTestsAsError=true
+          if ($LASTEXITCODE -ne 0) {
+            throw "Driver tool tests failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Stage test-signed cross-platform artifact
+        shell: pwsh
+        run: |
+          $targetFrameworks = @(
+            'net472'
+            'net481'
+            'netstandard2.0'
+            'net8.0'
+            'net9.0'
+            'net10.0'
+            'net11.0'
+          )
+          $artifactDirectory = Join-Path $env:RUNNER_TEMP (
+            'artifacts\BlackSharp.Driver-cross-platform-x64'
+          )
+
+          # Stage the managed assemblies and optional documentation for every target framework.
+          foreach ($targetFramework in $targetFrameworks) {
+            $sourceDirectory = Join-Path $env:GITHUB_WORKSPACE (
+              "BlackSharp.Driver\bin\$env:PLATFORM\$env:CONFIGURATION\$targetFramework"
+            )
+            $destinationDirectory = Join-Path $artifactDirectory $targetFramework
+
+            New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+
+            # Require both managed assemblies for this framework.
+            foreach ($fileName in @('BlackSharp.Driver.dll', 'BlackSharp.Core.dll')) {
+              $sourcePath = Join-Path $sourceDirectory $fileName
+
+              if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+                throw "Managed driver artifact file is missing: $sourcePath"
+              }
+
+              Copy-Item -LiteralPath $sourcePath -Destination $destinationDirectory -Force
+            }
+
+            $documentationPath = Join-Path $sourceDirectory 'BlackSharp.Driver.xml'
+            if (Test-Path -LiteralPath $documentationPath -PathType Leaf) {
+              Copy-Item `
+                -LiteralPath $documentationPath `
+                -Destination $destinationDirectory `
+                -Force
+            }
+          }
+
+          $testSigningSourceDirectory = Join-Path $env:RUNNER_TEMP (
+            'driver-input\windows\TestSigned'
+          )
+          $hawkDestinationDirectory = Join-Path $artifactDirectory 'HAWK'
+          $hawkFiles = @(
+            (Join-Path $testSigningSourceDirectory 'HAWK.sys'),
+            (Join-Path $testSigningSourceDirectory 'HAWK-TestCertificate.cer'),
+            (Join-Path $testSigningSourceDirectory 'TestSigning.md')
+          )
+
+          New-Item `
+            -ItemType Directory `
+            -Path $hawkDestinationDirectory `
+            -Force |
+            Out-Null
+          Copy-Item `
+            -LiteralPath $hawkFiles `
+            -Destination $hawkDestinationDirectory `
+            -Force
+
+      - name: Pack test-signed cross-platform artifact
+        shell: pwsh
+        run: |
+          Set-Location (Join-Path $env:RUNNER_TEMP 'artifacts\BlackSharp.Driver-cross-platform-x64')
+          $archive = Join-Path $env:RUNNER_TEMP 'BlackSharp.Driver-x64-test.7z'
+          & "$env:ProgramFiles\7-Zip\7z.exe" a -t7z -m0=LZMA2 -mx=9 $archive .
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not pack the test-signed driver archive.'
+          }
+
+      - name: Upload test-signed cross-platform artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ runner.temp }}/BlackSharp.Driver-x64-test.7z
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

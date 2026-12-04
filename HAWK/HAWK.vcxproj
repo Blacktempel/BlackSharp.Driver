@@ -1,0 +1,250 @@
+﻿<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <HAWKRepositoryDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</HAWKRepositoryDir>
+    <ProjectGuid>{0446F76B-C149-4621-B17C-897103B89898}</ProjectGuid>
+    <Keyword>DriverProj</Keyword>
+    <RootNamespace>HAWK</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0.28000.0</WindowsTargetPlatformVersion>
+    <BlackSharpHawkVersionFile>$(HAWKRepositoryDir)Versions\HAWK.VERSION</BlackSharpHawkVersionFile>
+    <BlackSharpHawkVersion>$([System.IO.File]::ReadAllText('$(BlackSharpHawkVersionFile)').Trim())</BlackSharpHawkVersion>
+    <BlackSharpHawkVersionMajor>$([System.Version]::Parse('$(BlackSharpHawkVersion)').Major)</BlackSharpHawkVersionMajor>
+    <BlackSharpHawkVersionMinor>$([System.Version]::Parse('$(BlackSharpHawkVersion)').Minor)</BlackSharpHawkVersionMinor>
+    <BlackSharpHawkVersionPatch>$([System.Version]::Parse('$(BlackSharpHawkVersion)').Build)</BlackSharpHawkVersionPatch>
+  </PropertyGroup>
+  <Target Name="ValidateBlackSharpHawkVersion" BeforeTargets="PrepareForBuild">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BlackSharpHawkVersion)', '^\d+\.\d+\.\d+$'))" Text="Invalid HAWK version in $(BlackSharpHawkVersionFile): '$(BlackSharpHawkVersion)'" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup Label="WdkBuildCompatibility">
+    <!-- VS/MSBuild 18 can request a WDK task assembly that older WDK 10.0.26100 installations do not ship yet.
+         Keep the active VC targets/toolset, but fall back only the WDK task version when the 18.0 task is missing. -->
+    <HAWKWdkBuildTasksPath>$(WindowsSdkDir)build\$(WindowsTargetPlatformVersion)\bin\Microsoft.DriverKit.Build.Tasks.$(VisualStudioVersion).dll</HAWKWdkBuildTasksPath>
+    <VisualStudioVersion Condition="'$(VisualStudioVersion)' == '18.0' And !Exists('$(HAWKWdkBuildTasksPath)') And Exists('$(WindowsSdkDir)build\$(WindowsTargetPlatformVersion)\bin\Microsoft.DriverKit.Build.Tasks.17.0.dll')">17.0</VisualStudioVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <OutDir>$(HAWKRepositoryDir)x64\$(Configuration)\</OutDir>
+    <IntDir>$(HAWKRepositoryDir)x64\$(Configuration)\$(ProjectName)\</IntDir>
+    <TargetExt>.sys</TargetExt>
+    <RunCodeAnalysis>true</RunCodeAnalysis>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <OutDir>$(HAWKRepositoryDir)x64\$(Configuration)\</OutDir>
+    <IntDir>$(HAWKRepositoryDir)x64\$(Configuration)\$(ProjectName)\</IntDir>
+    <TargetExt>.sys</TargetExt>
+    <RunCodeAnalysis>true</RunCodeAnalysis>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(WDKContentRoot)\Include\$(WindowsTargetPlatformVersion)\km;$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\shared;$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\ucrt;./;$(HAWKRepositoryDir)Shared;./Core;./Driver;./EmbeddedController;./GPU;./SMBus;./SuperIO;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <ExceptionHandling>false</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <PreprocessorDefinitions>_AMD64_;_WIN64;DEBUG=1;POOL_ZERO_DOWN_LEVEL_SUPPORT=1;BLACKSHARP_HAWK_VERSION_MAJOR=$(BlackSharpHawkVersionMajor);BLACKSHARP_HAWK_VERSION_MINOR=$(BlackSharpHawkVersionMinor);BLACKSHARP_HAWK_VERSION_PATCH=$(BlackSharpHawkVersionPatch);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <BufferSecurityCheck>true</BufferSecurityCheck>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <WarningLevel>Level4</WarningLevel>
+      <DisableSpecificWarnings>28160;28230;28252;28253;28285;28301</DisableSpecificWarnings>
+      <AdditionalOptions>/FS %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>BLACKSHARP_HAWK_VERSION_MAJOR=$(BlackSharpHawkVersionMajor);BLACKSHARP_HAWK_VERSION_MINOR=$(BlackSharpHawkVersionMinor);BLACKSHARP_HAWK_VERSION_PATCH=$(BlackSharpHawkVersionPatch);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+    <Link>
+      <SubSystem>Native</SubSystem>
+      <EntryPointSymbol>DriverEntry</EntryPointSymbol>
+      <OutputFile>$(OutDir)$(TargetName).sys</OutputFile>
+      <AdditionalDependencies>ntoskrnl.lib;hal.lib;wmilib.lib;BufferOverflowK.lib;wdmsec.lib;Aux_Klib.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(WDKContentRoot)\Lib\$(WindowsTargetPlatformVersion)\km\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>
+      <LinkIncremental>false</LinkIncremental>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(WDKContentRoot)\Include\$(WindowsTargetPlatformVersion)\km;$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\shared;$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\ucrt;./;$(HAWKRepositoryDir)Shared;./Core;./Driver;./EmbeddedController;./GPU;./SMBus;./SuperIO;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <ExceptionHandling>false</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <PreprocessorDefinitions>_AMD64_;_WIN64;NDEBUG=1;POOL_ZERO_DOWN_LEVEL_SUPPORT=1;BLACKSHARP_HAWK_VERSION_MAJOR=$(BlackSharpHawkVersionMajor);BLACKSHARP_HAWK_VERSION_MINOR=$(BlackSharpHawkVersionMinor);BLACKSHARP_HAWK_VERSION_PATCH=$(BlackSharpHawkVersionPatch);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <BufferSecurityCheck>true</BufferSecurityCheck>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <WarningLevel>Level4</WarningLevel>
+      <DisableSpecificWarnings>28160;28230;28252;28253;28285;28301</DisableSpecificWarnings>
+      <AdditionalOptions>/FS %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>BLACKSHARP_HAWK_VERSION_MAJOR=$(BlackSharpHawkVersionMajor);BLACKSHARP_HAWK_VERSION_MINOR=$(BlackSharpHawkVersionMinor);BLACKSHARP_HAWK_VERSION_PATCH=$(BlackSharpHawkVersionPatch);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+    <Link>
+      <SubSystem>Native</SubSystem>
+      <EntryPointSymbol>DriverEntry</EntryPointSymbol>
+      <OutputFile>$(OutDir)$(TargetName).sys</OutputFile>
+      <AdditionalDependencies>ntoskrnl.lib;hal.lib;wmilib.lib;BufferOverflowK.lib;wdmsec.lib;Aux_Klib.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(WDKContentRoot)\Lib\$(WindowsTargetPlatformVersion)\km\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>
+      <LinkIncremental>false</LinkIncremental>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="ACPI\AcpiThermalAccess.h" />
+    <ClInclude Include="Core\Core.h" />
+    <ClInclude Include="Core\KernelList.h" />
+    <ClInclude Include="Core\KernelString.h" />
+    <ClInclude Include="Core\KernelUniquePtr.h" />
+    <ClInclude Include="Core\Limits.h" />
+    <ClInclude Include="Core\SmbiosTable.h" />
+    <ClInclude Include="Core\SynchronousIoRequest.h" />
+    <ClInclude Include="..\Shared\Core\StringUtilities.h" />
+    <ClInclude Include="Firmware\SmbiosReader.h" />
+    <ClInclude Include="Firmware\SmbiosRecord.h" />
+    <ClInclude Include="..\Shared\include\string_utilities.h" />
+    <ClInclude Include="CPU\CPUAccess.h" />
+    <ClInclude Include="..\Shared\CPU\AmdLegacyHardware.h" />
+    <ClInclude Include="..\Shared\CPU\AmdCommonHardware.h" />
+    <ClInclude Include="..\Shared\CPU\AmdThermalHardware.h" />
+    <ClInclude Include="..\Shared\CPU\AmdSmuCommandPolicy.h" />
+    <ClInclude Include="..\Shared\CPU\CpuIoctlPackets.h" />
+    <ClInclude Include="CPU\CPUAccessConstants.h" />
+    <ClInclude Include="CPU\CPUAccessPolicy.h" />
+    <ClInclude Include="Driver\AccessPolicy.h" />
+    <ClInclude Include="Driver\Device.h" />
+    <ClInclude Include="..\Shared\Driver\DriverVersion.h" />
+    <ClInclude Include="Driver\Driver.h" />
+    <ClInclude Include="EmbeddedController\EmbeddedControllerAccess.h" />
+    <ClInclude Include="EmbeddedController\ChromeOsEcAccess.h" />
+    <ClInclude Include="EmbeddedController\LenovoLegionEcAccess.h" />
+    <ClInclude Include="Firmware\LenovoLegionFirmware.h" />
+    <ClInclude Include="..\Shared\include\lenovo_legion_ec_identity.h" />
+    <ClInclude Include="..\Shared\include\lenovo_legion_ec_packet.h" />
+    <ClInclude Include="..\Shared\include\lenovo_legion_ec_impl.h" />
+    <ClInclude Include="Driver\HardwareAccessSynchronization.h" />
+    <ClInclude Include="GPU\AmdGPUAccess.h" />
+    <ClInclude Include="GPU\NvidiaGPUAccess.h" />
+    <ClInclude Include="..\Shared\GPU\NvidiaGpuMemoryTemperature.h" />
+    <ClInclude Include="..\Shared\GPU\AmdGpuMemoryTemperature.h" />
+    <ClInclude Include="..\Shared\GPU\AmdCedarGpuTelemetry.h" />
+    <ClInclude Include="..\Shared\GPU\GpuIoctlPackets.h" />
+    <ClInclude Include="..\Shared\GPU\NvidiaGpuHardware.h" />
+    <ClInclude Include="HardwareAccessPorts.h" />
+    <ClInclude Include="..\Shared\EmbeddedController\DellSmi.h" />
+    <ClInclude Include="..\Shared\HardwareAccessIoctlPackets.h" />
+    <ClInclude Include="..\Shared\HardwareIoctlIdentifiers.h" />
+    <ClInclude Include="IOCTL.h" />
+    <ClInclude Include="IPMI\IPMIAccess.h" />
+    <ClInclude Include="IPMI\H13SRASpdAccess.h" />
+    <ClInclude Include="..\Shared\IPMI\H13SRASpdProtocol.h" />
+    <ClInclude Include="..\Shared\IPMI\IPMIFirmware.h" />
+    <ClInclude Include="..\Shared\IPMI\IPMIKcsProtocol.h" />
+    <ClInclude Include="..\Shared\IPMI\IPMIPackets.h" />
+    <ClInclude Include="..\Shared\PciVendorIdentifiers.h" />
+    <ClInclude Include="PciClassIdentifiers.h" />
+    <ClInclude Include="Network\AquantiaThermalAccess.h" />
+    <ClInclude Include="Network\AquantiaThermalPacket.h" />
+    <ClInclude Include="SMBus\SMBusHardwareDescriptor.h" />
+    <ClInclude Include="SMBus\SMBusI801.h" />
+    <ClInclude Include="SMBus\SMBusInterface.h" />
+    <ClInclude Include="..\Shared\SMBus\SMBusIoctlPackets.h" />
+    <ClInclude Include="SMBus\SMBusManager.h" />
+    <ClInclude Include="SMBus\SMBusNuvotonNct679x.h" />
+    <ClInclude Include="SMBus\SMBusPiix4.h" />
+    <ClInclude Include="SMBus\SMBusSkylakeIMC.h" />
+    <ClInclude Include="..\Shared\SMBus\SMBusSkylakeIMCHardware.h" />
+    <ClInclude Include="Storage\StorageSmartAccess.h" />
+    <ClInclude Include="Storage\StorageSmartPacket.h" />
+    <ClInclude Include="SuperIO\SuperIOConstants.h" />
+    <ClInclude Include="SuperIO\SuperIOHelpers.h" />
+    <ClInclude Include="Firmware\EcCommandFirmware.h" />
+    <ClInclude Include="..\Shared\include\blacksharp_ec_command_policy.h" />
+    <ClInclude Include="..\Shared\include\ite8883_bridge.h" />
+    <ClInclude Include="SuperIO\SuperIOManager.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ACPI\AcpiThermalAccess.cpp" />
+    <ClCompile Include="Core\Core.cpp" />
+    <ClCompile Include="Core\SmbiosTable.cpp" />
+    <ClCompile Include="Core\KernelMemory.cpp" />
+    <ClCompile Include="CPU\CPUAccess.cpp" />
+    <ClCompile Include="CPU\CPUAccessPolicy.cpp" />
+    <ClCompile Include="DriverEntry.cpp" />
+    <ClCompile Include="Driver\AccessPolicy.cpp" />
+    <ClCompile Include="Driver\Device.cpp" />
+    <ClCompile Include="Driver\Driver.cpp" />
+    <ClCompile Include="EmbeddedController\EmbeddedControllerAccess.cpp" />
+    <ClCompile Include="EmbeddedController\ChromeOsEcAccess.cpp" />
+    <ClCompile Include="EmbeddedController\LenovoLegionEcAccess.cpp" />
+    <ClCompile Include="Driver\HardwareAccessSynchronization.cpp" />
+    <ClCompile Include="GPU\AmdGPUAccess.cpp" />
+    <ClCompile Include="GPU\NvidiaGPUAccess.cpp" />
+    <ClCompile Include="Network\AquantiaThermalAccess.cpp" />
+    <ClCompile Include="IPMI\IPMIAccess.cpp" />
+    <ClCompile Include="IPMI\H13SRASpdAccess.cpp" />
+    <ClCompile Include="SMBus\SMBusHardwareDescriptor.cpp" />
+    <ClCompile Include="SMBus\SMBusI801.cpp" />
+    <ClCompile Include="SMBus\SMBusInterface.cpp" />
+    <ClCompile Include="SMBus\SMBusManager.cpp" />
+    <ClCompile Include="SMBus\SMBusNuvotonNct679x.cpp" />
+    <ClCompile Include="SMBus\SMBusPiix4.cpp" />
+    <ClCompile Include="SMBus\SMBusSkylakeIMC.cpp" />
+    <ClCompile Include="Storage\StorageSmartAccess.cpp" />
+    <ClCompile Include="SuperIO\SuperIOHelpers.cpp" />
+    <ClCompile Include="SuperIO\SuperIOManager.cpp" />
+    <MASM Include="CPU\AmdFamily10AperfMperf.asm" Condition="'$(Platform)'=='x64'" />
+    <MASM Include="CPU\AmdFamily10AperfMperf.x86.asm" Condition="'$(Platform)'=='Win32'" />
+    <MASM Include="Driver\SmiCall.asm" Condition="'$(Platform)'=='x64'" />
+    <MASM Include="Driver\SmiCall.x86.asm" Condition="'$(Platform)'=='Win32'" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemGroup>
+    <None Include="HAWK.inf.in" />
+    <None Include="attestation-package.ps1" />
+    <None Include="AttestationSigning.md" />
+    <None Include="Sign-TestDriver.ps1" />
+    <None Include="SignedDriver\README.md" />
+    <None Include="TestSigning.md" />
+    <None Include="README.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Resource.rc" />
+  </ItemGroup>
+  <Import Project="$(HAWKRepositoryDir)HAWK.TestSigning.local.props" Condition="Exists('$(HAWKRepositoryDir)HAWK.TestSigning.local.props')" />
+  <PropertyGroup>
+    <SignToolPath Condition="'$(SignToolPath)'==''">$(WindowsSdkDir)bin\$(WindowsTargetPlatformVersion)\x64\signtool.exe</SignToolPath>
+    <TestSigningScriptPath Condition="'$(TestSigningScriptPath)'==''">$(MSBuildThisFileDirectory)Sign-TestDriver.ps1</TestSigningScriptPath>
+    <TestCertificatePfxPath Condition="'$(TestCertificatePfxPath)'==''">$(HAWKRepositoryDir)TestCert.pfx</TestCertificatePfxPath>
+  </PropertyGroup>
+  <Target Name="SignDriver" AfterTargets="Link" Condition="'$(EnableTestSigning)'!='false'">
+    <Error Condition="!Exists('$(TestCertificatePfxPath)')" Text="The HAWK test-signing certificate was not found: $(TestCertificatePfxPath)" />
+    <Error Condition="!Exists('$(TestSigningScriptPath)')" Text="The HAWK test-signing script was not found: $(TestSigningScriptPath)" />
+    <Error Condition="'$(TestCertificatePassword)'==''" Text="The HAWK test-signing certificate password was not configured. Set TestCertificatePassword in HAWK.TestSigning.local.props or as an MSBuild property." />
+    <Message Importance="high" Text="Signing driver: $(TargetPath)" />
+    <Exec Command="powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(TestSigningScriptPath)&quot; -SignToolPath &quot;$(SignToolPath)&quot; -CertificatePath &quot;$(TestCertificatePfxPath)&quot; -DriverPath &quot;$(TargetPath)&quot;" EnvironmentVariables="HAWK_TEST_CERTIFICATE_PASSWORD=$(TestCertificatePassword)" EchoOff="true" IgnoreExitCode="false" ContinueOnError="false" />
+    <Message Importance="high" Text="Driver signed successfully" />
+  </Target>
+</Project>

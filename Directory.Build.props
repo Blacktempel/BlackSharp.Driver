@@ -1,0 +1,53 @@
+﻿<Project>
+  <PropertyGroup>
+    <BlackSharpVersionsDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)Versions\'))</BlackSharpVersionsDirectory>
+    <BlackSharpDriverVersionFile>$(BlackSharpVersionsDirectory)DRIVER.VERSION</BlackSharpDriverVersionFile>
+    <BlackSharpHawkVersionFile>$(BlackSharpVersionsDirectory)HAWK.VERSION</BlackSharpHawkVersionFile>
+    <BlackSharpLinuxNativeVersionFile>$(BlackSharpVersionsDirectory)LINUX_NATIVE.VERSION</BlackSharpLinuxNativeVersionFile>
+    <BlackSharpDkmsVersionFile>$(BlackSharpVersionsDirectory)DKMS.VERSION</BlackSharpDkmsVersionFile>
+    <BlackSharpDriverVersion Condition="Exists('$(BlackSharpDriverVersionFile)')">$([System.IO.File]::ReadAllText('$(BlackSharpDriverVersionFile)').Trim())</BlackSharpDriverVersion>
+    <BlackSharpHawkVersion Condition="Exists('$(BlackSharpHawkVersionFile)')">$([System.IO.File]::ReadAllText('$(BlackSharpHawkVersionFile)').Trim())</BlackSharpHawkVersion>
+    <BlackSharpLinuxNativeVersion Condition="Exists('$(BlackSharpLinuxNativeVersionFile)')">$([System.IO.File]::ReadAllText('$(BlackSharpLinuxNativeVersionFile)').Trim())</BlackSharpLinuxNativeVersion>
+    <BlackSharpDkmsVersion Condition="Exists('$(BlackSharpDkmsVersionFile)')">$([System.IO.File]::ReadAllText('$(BlackSharpDkmsVersionFile)').Trim())</BlackSharpDkmsVersion>
+  </PropertyGroup>
+
+  <Target Name="ValidateBlackSharpComponentVersions" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(BlackSharpDriverVersionFile)')" Text="Missing Driver version file: $(BlackSharpDriverVersionFile)" />
+    <Error Condition="!Exists('$(BlackSharpHawkVersionFile)')" Text="Missing HAWK version file: $(BlackSharpHawkVersionFile)" />
+    <Error Condition="!Exists('$(BlackSharpLinuxNativeVersionFile)')" Text="Missing Linux-native version file: $(BlackSharpLinuxNativeVersionFile)" />
+    <Error Condition="!Exists('$(BlackSharpDkmsVersionFile)')" Text="Missing DKMS version file: $(BlackSharpDkmsVersionFile)" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BlackSharpDriverVersion)', '^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$'))" Text="Invalid SemVer in $(BlackSharpDriverVersionFile): '$(BlackSharpDriverVersion)'" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BlackSharpHawkVersion)', '^\d+\.\d+\.\d+$'))" Text="Invalid HAWK version in $(BlackSharpHawkVersionFile): '$(BlackSharpHawkVersion)'" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BlackSharpLinuxNativeVersion)', '^\d+\.\d+\.\d+$'))" Text="Invalid Linux-native version in $(BlackSharpLinuxNativeVersionFile): '$(BlackSharpLinuxNativeVersion)'" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(BlackSharpDkmsVersion)', '^\d+\.\d+\.\d+$'))" Text="Invalid DKMS version in $(BlackSharpDkmsVersionFile): '$(BlackSharpDkmsVersion)'" />
+  </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.1839\build\native\Microsoft.Windows.WDK.x64.props"
+          Condition="'$(MSBuildProjectExtension)' == '.vcxproj' and '$(Platform)' == 'x64' and Exists('$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.1839\build\native\Microsoft.Windows.WDK.x64.props')" />
+  <Import Project="$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.1839\build\native\Microsoft.Windows.SDK.cpp.x64.props"
+          Condition="'$(MSBuildProjectExtension)' == '.vcxproj' and '$(Platform)' == 'x64' and Exists('$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.1839\build\native\Microsoft.Windows.SDK.cpp.x64.props')" />
+  <Import Project="$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.10.0.28000.1839\build\native\Microsoft.Windows.SDK.cpp.props"
+          Condition="'$(MSBuildProjectExtension)' == '.vcxproj' and Exists('$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.10.0.28000.1839\build\native\Microsoft.Windows.SDK.cpp.props')" />
+
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(RuntimeIdentifier)' == 'win-x86' Or '$(PlatformTarget)' == 'x86'">x86</Platform>
+    <Platform Condition="'$(Platform)' != 'x86'">x64</Platform>
+    <PlatformTarget Condition="'$(Platform)' == 'x86' Or '$(RuntimeIdentifier)' == 'win-x86'">x86</PlatformTarget>
+    <PlatformTarget Condition="'$(Platform)' != 'x86' And '$(RuntimeIdentifier)' != 'win-x86'">x64</PlatformTarget>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(BlackSharpSingleFilePackage)' == 'true'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishSelfContained>true</PublishSelfContained>
+    <SelfContained>true</SelfContained>
+    <UseAppHost>true</UseAppHost>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+  </PropertyGroup>
+</Project>

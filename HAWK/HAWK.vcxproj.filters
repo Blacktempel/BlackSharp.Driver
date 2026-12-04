@@ -1,0 +1,474 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="IPMI">
+      <UniqueIdentifier>{0cec9ab6-31ae-43b5-9be1-81603c7ff085}</UniqueIdentifier>
+    </Filter>
+    <ClInclude Include="IPMI\IPMIAccess.h">
+      <Filter>IPMI</Filter>
+    </ClInclude>
+    <ClInclude Include="IPMI\H13SRASpdAccess.h">
+      <Filter>IPMI</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\IPMI\H13SRASpdProtocol.h">
+      <Filter>Shared\IPMI</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\IPMI\IPMIFirmware.h">
+      <Filter>Shared\IPMI</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\IPMI\IPMIKcsProtocol.h">
+      <Filter>Shared\IPMI</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\IPMI\IPMIPackets.h">
+      <Filter>Shared\IPMI</Filter>
+    </ClInclude>
+    <ClCompile Include="IPMI\IPMIAccess.cpp">
+      <Filter>IPMI</Filter>
+    </ClCompile>
+    <ClCompile Include="IPMI\H13SRASpdAccess.cpp">
+      <Filter>IPMI</Filter>
+    </ClCompile>
+    <Filter Include="SignedDriver">
+      <UniqueIdentifier>{8eba2bf0-9446-4a8e-aecb-2dc593259ce8}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ACPI\AcpiThermalAccess.cpp">
+      <Filter>ACPI\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Network\AquantiaThermalAccess.cpp">
+      <Filter>Network\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Storage\StorageSmartAccess.cpp">
+      <Filter>Storage\Source</Filter>
+    </ClCompile>
+    <ClInclude Include="Storage\StorageSmartAccess.h">
+      <Filter>Storage\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Storage\StorageSmartPacket.h">
+      <Filter>Storage\Header</Filter>
+    </ClInclude>
+    <ClCompile Include="SMBus\SMBusInterface.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="CPU\CPUAccess.cpp">
+      <Filter>CPU\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="CPU\CPUAccessPolicy.cpp">
+      <Filter>CPU\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\Core.cpp">
+      <Filter>Core\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\SmbiosTable.cpp">
+      <Filter>Core\Source</Filter>
+    </ClCompile>
+    <ClInclude Include="Core\SmbiosTable.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\SynchronousIoRequest.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Firmware\SmbiosReader.h">
+      <Filter>Firmware</Filter>
+    </ClInclude>
+    <ClInclude Include="Firmware\SmbiosRecord.h">
+      <Filter>Firmware</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\include\string_utilities.h">
+      <Filter>Shared\include</Filter>
+    </ClInclude>
+    <ClCompile Include="SMBus\SMBusSkylakeIMC.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="DriverEntry.cpp" />
+    <ClCompile Include="Driver\AccessPolicy.cpp">
+      <Filter>Driver\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Driver\Device.cpp">
+      <Filter>Driver\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Driver\Driver.cpp">
+      <Filter>Driver\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="EmbeddedController\EmbeddedControllerAccess.cpp">
+      <Filter>EmbeddedController\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="EmbeddedController\ChromeOsEcAccess.cpp">
+      <Filter>EmbeddedController\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="EmbeddedController\LenovoLegionEcAccess.cpp">
+      <Filter>EmbeddedController\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Driver\HardwareAccessSynchronization.cpp">
+      <Filter>Driver\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SMBus\SMBusHardwareDescriptor.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SMBus\SMBusI801.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SMBus\SMBusManager.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SMBus\SMBusNuvotonNct679x.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\KernelMemory.cpp">
+      <Filter>Core\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SuperIO\SuperIOHelpers.cpp">
+      <Filter>SuperIO\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SuperIO\SuperIOManager.cpp">
+      <Filter>SuperIO\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="SMBus\SMBusPiix4.cpp">
+      <Filter>SMBus\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="GPU\NvidiaGPUAccess.cpp">
+      <Filter>GPU\Source</Filter>
+    </ClCompile>
+    <ClCompile Include="GPU\AmdGPUAccess.cpp">
+      <Filter>GPU\Source</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="ACPI\AcpiThermalAccess.h">
+      <Filter>ACPI\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Network\AquantiaThermalAccess.h">
+      <Filter>Network\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Network\AquantiaThermalPacket.h">
+      <Filter>Network\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SMBus\SMBusInterface.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="CPU\CPUAccess.h">
+      <Filter>CPU\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="CPU\CPUAccessConstants.h">
+      <Filter>CPU\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="CPU\CPUAccessPolicy.h">
+      <Filter>CPU\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\KernelString.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\Limits.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\Core\StringUtilities.h">
+      <Filter>Shared\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\Core.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SMBus\SMBusSkylakeIMC.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\SMBus\SMBusSkylakeIMCHardware.h">
+      <Filter>Shared\SMBus</Filter>
+    </ClInclude>
+    <ClInclude Include="Driver\Driver.h">
+      <Filter>Driver\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Driver\Device.h">
+      <Filter>Driver\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Driver\AccessPolicy.h">
+      <Filter>Driver\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="EmbeddedController\EmbeddedControllerAccess.h">
+      <Filter>EmbeddedController\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="EmbeddedController\ChromeOsEcAccess.h">
+      <Filter>EmbeddedController\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="EmbeddedController\LenovoLegionEcAccess.h">
+      <Filter>EmbeddedController\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Firmware\LenovoLegionFirmware.h">
+      <Filter>Firmware</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\include\lenovo_legion_ec_identity.h">
+      <Filter>Shared\include</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\include\lenovo_legion_ec_packet.h">
+      <Filter>Shared\include</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\include\lenovo_legion_ec_impl.h">
+      <Filter>Shared\include</Filter>
+    </ClInclude>
+    <ClInclude Include="Driver\HardwareAccessSynchronization.h">
+      <Filter>Driver\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="HardwareAccessPorts.h" />
+    <ClInclude Include="SMBus\SMBusI801.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="IOCTL.h" />
+    <ClInclude Include="SMBus\SMBusManager.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SMBus\SMBusNuvotonNct679x.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\KernelList.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\KernelUniquePtr.h">
+      <Filter>Core\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SMBus\SMBusHardwareDescriptor.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SuperIO\SuperIOConstants.h">
+      <Filter>SuperIO\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SuperIO\SuperIOHelpers.h">
+      <Filter>SuperIO\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="Firmware\EcCommandFirmware.h">
+      <Filter>Firmware</Filter>
+    </ClInclude>
+    <ClInclude Include="SuperIO\SuperIOManager.h">
+      <Filter>SuperIO\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="SMBus\SMBusPiix4.h">
+      <Filter>SMBus\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="GPU\NvidiaGPUAccess.h">
+      <Filter>GPU\Header</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\GPU\NvidiaGpuMemoryTemperature.h">
+      <Filter>Shared\GPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\GPU\AmdGpuMemoryTemperature.h">
+      <Filter>Shared\GPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\GPU\AmdCedarGpuTelemetry.h">
+      <Filter>Shared\GPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\GPU\GpuIoctlPackets.h">
+      <Filter>Shared\GPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\GPU\NvidiaGpuHardware.h">
+      <Filter>Shared\GPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\CPU\AmdLegacyHardware.h">
+      <Filter>Shared\CPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\CPU\AmdCommonHardware.h">
+      <Filter>Shared\CPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\CPU\AmdThermalHardware.h">
+      <Filter>Shared\CPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\CPU\AmdSmuCommandPolicy.h">
+      <Filter>Shared\CPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\CPU\CpuIoctlPackets.h">
+      <Filter>Shared\CPU</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\Driver\DriverVersion.h">
+      <Filter>Shared\Driver</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\SMBus\SMBusIoctlPackets.h">
+      <Filter>Shared\SMBus</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\HardwareAccessIoctlPackets.h">
+      <Filter>Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\PciVendorIdentifiers.h">
+      <Filter>Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="PciClassIdentifiers.h" />
+    <ClInclude Include="..\Shared\HardwareIoctlIdentifiers.h">
+      <Filter>Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="GPU\AmdGPUAccess.h">
+      <Filter>GPU\Header</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="ACPI">
+      <UniqueIdentifier>{8298a9ce-becf-4b98-835d-26f097c0f4f6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Network">
+      <UniqueIdentifier>{8d2c3dd0-6271-4c20-aac9-46621bcbd918}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Storage">
+      <UniqueIdentifier>{97a1601f-36ba-4b2a-8869-416273b65673}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Storage\Header">
+      <UniqueIdentifier>{f282f6db-ef22-4543-b451-a642e29af909}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Storage\Source">
+      <UniqueIdentifier>{a047f1a4-fd19-447a-b49c-dd21a15b998a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Network\Header">
+      <UniqueIdentifier>{871da20e-df67-40f8-9b09-12b552e831b4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Network\Source">
+      <UniqueIdentifier>{c9b83ae3-5cb6-41e9-b247-8ece249169b8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ACPI\Header">
+      <UniqueIdentifier>{d4739bfa-68f8-4903-94c5-7ef6e1c7d93b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ACPI\Source">
+      <UniqueIdentifier>{f59f0ec7-d404-4e15-9039-bcf0cb9703a4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="CPU">
+      <UniqueIdentifier>{79e5a418-b24b-4ee4-a042-fcc64a5cf24b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="CPU\Header">
+      <UniqueIdentifier>{80e39746-0c94-4435-83d8-e4c650fc0dcf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="CPU\Source">
+      <UniqueIdentifier>{0e0c8452-10b4-4ef4-a11e-cf8ddc17bef3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="EmbeddedController">
+      <UniqueIdentifier>{ae99421a-0da0-4f4f-8729-9066510c0208}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="EmbeddedController\Header">
+      <UniqueIdentifier>{bf7a7639-b65c-45e1-a019-4ee1e9a8eab7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="EmbeddedController\Source">
+      <UniqueIdentifier>{e2dd1cd5-0c96-4aaf-83e9-a5ef42b74144}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="SMBus">
+      <UniqueIdentifier>{1d72184a-6496-4816-9804-7f5b6c64f064}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="SMBus\Header">
+      <UniqueIdentifier>{1396fa12-6c31-4e84-82ae-00760c8c4072}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="SMBus\Source">
+      <UniqueIdentifier>{751e3b51-2e13-4e0a-b931-790bc11aec06}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Core">
+      <UniqueIdentifier>{17972626-2a57-46b1-9c6b-ff4ed899d571}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Core\Header">
+      <UniqueIdentifier>{120eae37-647c-4dca-a3ff-b6ff50cc2bd7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Core\Source">
+      <UniqueIdentifier>{f9b17bb7-87c7-4109-84b5-e8b75aaccff8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Driver">
+      <UniqueIdentifier>{ee2edae9-2145-4180-a082-2e80dec0c7e2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Driver\Header">
+      <UniqueIdentifier>{fee7ffc0-7d0b-4f82-84f9-7bff366498cf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Driver\Source">
+      <UniqueIdentifier>{71dfc971-b619-4064-be6e-1fcff77b932e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="SuperIO">
+      <UniqueIdentifier>{08f23f9c-3420-493c-bfcf-b0a5c3a7e09d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="SuperIO\Header">
+      <UniqueIdentifier>{cc47e5db-ffcc-42d4-9b71-eb0e4b0a20f3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="SuperIO\Source">
+      <UniqueIdentifier>{014d4585-66bc-4e23-828d-74e3ecb0caaa}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="GPU">
+      <UniqueIdentifier>{cbaad05d-9ea6-4d48-88fe-5d04869dafbc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="GPU\Header">
+      <UniqueIdentifier>{90bc116c-7f84-4083-ae15-b4a32a60dacc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="GPU\Source">
+      <UniqueIdentifier>{073263e9-a4d0-442f-966d-7f5b7755891b}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="HAWK.inf.in">
+      <Filter>Packaging</Filter>
+    </None>
+    <None Include="attestation-package.ps1">
+      <Filter>Packaging</Filter>
+    </None>
+    <None Include="AttestationSigning.md">
+      <Filter>Packaging</Filter>
+    </None>
+    <None Include="Sign-TestDriver.ps1">
+      <Filter>Packaging</Filter>
+    </None>
+    <None Include="README.md">
+      <Filter>Packaging</Filter>
+    </None>
+    <None Include="TestSigning.md" />
+    <None Include="SignedDriver\README.md">
+      <Filter>SignedDriver</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Packaging">
+      <UniqueIdentifier>{c58f0f73-1e56-4979-9bc5-6bc40cbce376}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Resource.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Shared">
+      <UniqueIdentifier>{3add3b4c-ad5b-45a9-90d1-9db8bde9872d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\Core">
+      <UniqueIdentifier>{e8dad585-6e9b-44ad-930c-24f40862637d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Firmware">
+      <UniqueIdentifier>{95789da6-0eab-4676-b131-bbe46bc8f081}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\CPU">
+      <UniqueIdentifier>{dbdb21c2-3bf6-4468-bb70-f0946c6de0ca}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\EmbeddedController">
+      <UniqueIdentifier>{f199387e-9d67-4dc6-9e68-9b2da3e2fe04}</UniqueIdentifier>
+    </Filter>
+    <ClInclude Include="..\Shared\EmbeddedController\DellSmi.h">
+      <Filter>Shared\EmbeddedController</Filter>
+    </ClInclude>
+    <Filter Include="Shared\Driver">
+      <UniqueIdentifier>{2e556a30-b9d8-4f31-8537-49c595b94248}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\GPU">
+      <UniqueIdentifier>{b29dc3aa-653b-41c4-a2f8-424e158b4d94}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\IPMI">
+      <UniqueIdentifier>{21e6f56f-345a-4d2a-af47-242e809be709}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\SMBus">
+      <UniqueIdentifier>{098e929b-1683-4536-8e95-fdfcfc7fea1e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shared\include">
+      <UniqueIdentifier>{1f9eaaf3-76cc-42e4-a7db-bf0229dad9d8}</UniqueIdentifier>
+    </Filter>
+    <ClInclude Include="..\Shared\include\blacksharp_ec_command_policy.h">
+      <Filter>Shared\include</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Shared\include\ite8883_bridge.h">
+      <Filter>Shared\include</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="CPU\AmdFamily10AperfMperf.asm">
+      <Filter>CPU\Source</Filter>
+    </MASM>
+    <MASM Include="Driver\SmiCall.asm">
+      <Filter>Driver\Source</Filter>
+    </MASM>
+    <MASM Include="Driver\SmiCall.x86.asm">
+      <Filter>Driver\Source</Filter>
+    </MASM>
+    <MASM Include="CPU\AmdFamily10AperfMperf.x86.asm">
+      <Filter>CPU\Source</Filter>
+    </MASM>
+  </ItemGroup>
+</Project>

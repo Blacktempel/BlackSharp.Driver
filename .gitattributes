@@ -1,0 +1,14 @@
+﻿* text=auto eol=crlf
+*.sh text eol=lf
+Versions/*.VERSION text eol=lf
+BlackSharp.Kernel.Linux/Makefile text eol=lf
+BlackSharp.Kernel.Linux/Kbuild text eol=lf
+BlackSharp.Kernel.Linux/*.conf text eol=lf
+BlackSharp.Kernel.Linux/*.conf.in text eol=lf
+*.cer binary
+*.pfx binary
+*.gz binary
+*.ico binary
+*.png binary
+*.sys binary
+*.zip binary

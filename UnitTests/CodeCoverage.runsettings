@@ -1,0 +1,41 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="Code Coverage">
+        <Configuration>
+          <CodeCoverage>
+            <ModulePaths>
+              <Include>
+                <ModulePath>(^|[\\/])BlackSharp\.Driver\.dll$</ModulePath>
+                <ModulePath>(^|[\\/])BlackSharp\.Tools\.DriverIntegrityGenerator\.dll$</ModulePath>
+                <ModulePath>(^|[\\/])BlackSharp\.Tools\.DriverPackageVerifier\.dll$</ModulePath>
+              </Include>
+              <Exclude>
+                <ModulePath>.*\.Tests\.dll$</ModulePath>
+              </Exclude>
+            </ModulePaths>
+            <Attributes>
+              <Exclude>
+                <Attribute>^System\.Diagnostics\.CodeAnalysis\.ExcludeFromCodeCoverageAttribute$</Attribute>
+                <Attribute>^System\.CodeDom\.Compiler\.GeneratedCodeAttribute$</Attribute>
+              </Exclude>
+            </Attributes>
+            <Sources>
+              <Exclude>
+                <Source>.*\\obj\\.*</Source>
+                <Source>.*\\Generated\\.*</Source>
+                <Source>.*\.g\.cs$</Source>
+              </Exclude>
+            </Sources>
+            <UseVerifiableInstrumentation>true</UseVerifiableInstrumentation>
+            <AllowLowIntegrityProcesses>true</AllowLowIntegrityProcesses>
+            <CollectFromChildProcesses>true</CollectFromChildProcesses>
+            <CollectAspDotNet>false</CollectAspDotNet>
+          </CodeCoverage>
+          <Format>Cobertura</Format>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

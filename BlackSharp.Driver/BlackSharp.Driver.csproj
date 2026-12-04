@@ -1,0 +1,593 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net472;net481;netstandard2.0;net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <BuildInParallel>false</BuildInParallel>
+    <UseMultiToolTask>false</UseMultiToolTask>
+    <DisableBuildMultiProc>true</DisableBuildMultiProc>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <Description>Cross-platform managed access layer for native hardware backends.</Description>
+    <Copyright>Florian K.</Copyright>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <PackageProjectUrl>https://github.com/Blacktempel/BlackSharp.Driver</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Blacktempel/BlackSharp.Driver</RepositoryUrl>
+    <PackageTags>blacksharp;hardware;driver;kernel;native;low-level;monitoring;sensors;windows;linux</PackageTags>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <Version>$(BlackSharpDriverVersion)</Version>
+    <PackageIcon>BlackSharpDriverLogo.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)'=='net11.0'">
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="$(AssemblyName).Tests" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- Make the native-driver path work when the project is built outside the solution. -->
+    <BlackSharpRepositoryDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</BlackSharpRepositoryDir>
+    <SolutionDir Condition="'$(SolutionDir)' == ''">$(BlackSharpRepositoryDir)</SolutionDir>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Paths for the native driver build and the embedded resource. -->
+    <DriverProjectDir>$(BlackSharpRepositoryDir)HAWK\</DriverProjectDir>
+    <DriverProjectFile>$(DriverProjectDir)HAWK.vcxproj</DriverProjectFile>
+    <DriverIntegrityGeneratorDirectory>$(BlackSharpRepositoryDir)Tools\BlackSharp.Tools.DriverIntegrityGenerator\</DriverIntegrityGeneratorDirectory>
+    <DriverIntegrityGeneratorProjectFile>$(DriverIntegrityGeneratorDirectory)BlackSharp.Tools.DriverIntegrityGenerator.csproj</DriverIntegrityGeneratorProjectFile>
+    <DriverIntegrityGeneratorAssetsFile>$(BlackSharpRepositoryDir)Tools\BlackSharp.Tools.DriverIntegrityGenerator\obj\project.assets.json</DriverIntegrityGeneratorAssetsFile>
+    <DriverPackageVerifierProjectFile>$(BlackSharpRepositoryDir)Tools\BlackSharp.Tools.DriverPackageVerifier\BlackSharp.Tools.DriverPackageVerifier.csproj</DriverPackageVerifierProjectFile>
+    <DriverPackageVerifierAssetsFile>$(BlackSharpRepositoryDir)Tools\BlackSharp.Tools.DriverPackageVerifier\obj\project.assets.json</DriverPackageVerifierAssetsFile>
+    <DriverConfiguration Condition="'$(Configuration)' == 'Debug'">Debug</DriverConfiguration>
+    <DriverConfiguration Condition="'$(Configuration)' != 'Debug'">Release</DriverConfiguration>
+    <BuiltDriverSysPath>$(BlackSharpRepositoryDir)x64\$(DriverConfiguration)\HAWK.sys</BuiltDriverSysPath>
+    <SignedDriverDirectory Condition="'$(SignedDriverDirectory)' == ''">$(DriverProjectDir)SignedDriver\</SignedDriverDirectory>
+    <SignedDriverSysPath Condition="'$(SignedDriverSysPath)' == ''">$(SignedDriverDirectory)HAWK.sys</SignedDriverSysPath>
+    <RequireSignedHawkDriver Condition="'$(RequireSignedHawkDriver)' == ''">false</RequireSignedHawkDriver>
+    <DriverSysPath Condition="Exists('$(SignedDriverSysPath)')">$(SignedDriverSysPath)</DriverSysPath>
+    <DriverSourceKind Condition="Exists('$(SignedDriverSysPath)')">signed</DriverSourceKind>
+    <DriverSysPath Condition="!Exists('$(SignedDriverSysPath)')">$(BuiltDriverSysPath)</DriverSysPath>
+    <DriverSourceKind Condition="!Exists('$(SignedDriverSysPath)')">built</DriverSourceKind>
+    <DriverGzPath>$(MSBuildProjectDirectory)\Resources\HAWK.sys.gz</DriverGzPath>
+    <LinuxNativeProjectDir>$(BlackSharpRepositoryDir)BlackSharp.Native.Linux\</LinuxNativeProjectDir>
+    <LinuxNativeBuildDir>$(BaseIntermediateOutputPath)native-linux\$(Configuration)\</LinuxNativeBuildDir>
+    <LinuxNativeAbsoluteBuildDir>$(MSBuildProjectDirectory)\$(LinuxNativeBuildDir)</LinuxNativeAbsoluteBuildDir>
+    <BuiltLinuxNativeLibraryPath>$(LinuxNativeAbsoluteBuildDir)libBlackSharp.NativeHardware.so</BuiltLinuxNativeLibraryPath>
+    <LinuxNativeGzPath>$(LinuxNativeAbsoluteBuildDir)libBlackSharp.NativeHardware.so.gz</LinuxNativeGzPath>
+    <LinuxDkmsSourceDir>$(BlackSharpRepositoryDir)BlackSharp.Kernel.Linux\</LinuxDkmsSourceDir>
+    <LinuxDkmsArchivePath>$(MSBuildProjectDirectory)\Resources\BlackSharp.Kernel.Linux.zip</LinuxDkmsArchivePath>
+    <BuildLinuxNativeBackend Condition="'$(BuildLinuxNativeBackend)' == '' and '$(OS)' != 'Windows_NT'">true</BuildLinuxNativeBackend>
+    <BuildLinuxNativeBackend Condition="'$(BuildLinuxNativeBackend)' == ''">false</BuildLinuxNativeBackend>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)LICENSE">
+      <ArchivePath>LICENSES/MPL-2.0</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)LICENSE.GPL-2.0">
+      <ArchivePath>LICENSES/GPL-2.0</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)Makefile">
+      <ArchivePath>Makefile</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)Kbuild">
+      <ArchivePath>Kbuild</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)dkms.conf.in">
+      <ArchivePath>dkms.conf.in</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)include\**\*.h">
+      <ArchivePath>include/%(RecursiveDir)%(Filename)%(Extension)</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)Shared\include\blacksharp_ec_command_policy.h">
+      <ArchivePath>include/blacksharp_ec_command_policy.h</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)Shared\include\ite8883_bridge.h">
+      <ArchivePath>include/ite8883_bridge.h</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)Shared\include\lenovo_legion_ec_packet.h">
+      <ArchivePath>include/lenovo_legion_ec_packet.h</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)Shared\include\lenovo_legion_ec_impl.h">
+      <ArchivePath>include/lenovo_legion_ec_impl.h</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)Shared\include\lenovo_legion_ec_identity.h">
+      <ArchivePath>include/lenovo_legion_ec_identity.h</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(BlackSharpRepositoryDir)Shared\include\string_utilities.h">
+      <ArchivePath>include/string_utilities.h</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)src\**\*.c;$(LinuxDkmsSourceDir)src\**\*.h;$(LinuxDkmsSourceDir)src\**\*.inc">
+      <ArchivePath>src/%(RecursiveDir)%(Filename)%(Extension)</ArchivePath>
+    </LinuxDkmsSourceFile>
+    <LinuxDkmsSourceFile Include="$(LinuxDkmsSourceDir)scripts\install.sh;$(LinuxDkmsSourceDir)scripts\uninstall.sh">
+      <ArchivePath>scripts/%(Filename)%(Extension)</ArchivePath>
+    </LinuxDkmsSourceFile>
+  </ItemGroup>
+
+  <!-- Build-order dependency on the native driver. No managed assembly reference is expected. -->
+  <ItemGroup>
+    <ProjectReference Include="$(DriverProjectFile)" Condition="'$(OS)' == 'Windows_NT' and '$(SkipNativeDriverProjectReference)' != 'true' and '$(RequireSignedHawkDriver)' != 'true' and !Exists('$(SignedDriverSysPath)')">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <GlobalPropertiesToRemove>TargetFramework;TargetFrameworks</GlobalPropertiesToRemove>
+      <SetPlatform>Platform=x64</SetPlatform>
+      <SetConfiguration>Configuration=$(DriverConfiguration)</SetConfiguration>
+      <AdditionalProperties>Configuration=$(DriverConfiguration);Platform=x64</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <DriverIntegrityGeneratorInput
+      Include="$(DriverIntegrityGeneratorDirectory)**\*.cs;$(DriverIntegrityGeneratorProjectFile)"
+      Exclude="$(DriverIntegrityGeneratorDirectory)bin\**\*;$(DriverIntegrityGeneratorDirectory)obj\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource
+      Include="$(DriverGzPath)"
+      Condition="'$(OS)' == 'Windows_NT' and '$(SkipEmbeddedNativeDriver)' != 'true'">
+      <LogicalName>HAWK.sys.gz</LogicalName>
+      <Visible>false</Visible>
+    </EmbeddedResource>
+    <EmbeddedResource
+      Include="$(LinuxNativeGzPath)"
+      Condition="'$(SkipEmbeddedLinuxNativeBackend)' != 'true' and ('$(BuildLinuxNativeBackend)' == 'true' or Exists('$(LinuxNativeGzPath)'))">
+      <LogicalName>libBlackSharp.NativeHardware.so.gz</LogicalName>
+      <Visible>false</Visible>
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+    <EmbeddedResource
+      Include="$(LinuxDkmsArchivePath)"
+      Condition="'$(SkipEmbeddedLinuxDkmsPackage)' != 'true'">
+      <LogicalName>BlackSharp.Kernel.Linux.zip</LogicalName>
+      <Visible>false</Visible>
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <Target
+    Name="BuildAndEmbedLinuxDkmsPackage"
+    BeforeTargets="PrepareResourceNames"
+    Inputs="@(LinuxDkmsSourceFile);$(BlackSharpDkmsVersionFile)"
+    Outputs="$(LinuxDkmsArchivePath)"
+    Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipEmbeddedLinuxDkmsPackage)' != 'true'">
+    <CreateDkmsArchive
+      SourceFiles="@(LinuxDkmsSourceFile)"
+      VersionFile="$(BlackSharpDkmsVersionFile)"
+      DestinationFile="$(LinuxDkmsArchivePath)" />
+    <Message Text="Embedding Linux DKMS source package: $(LinuxDkmsArchivePath)" Importance="high" />
+  </Target>
+
+  <Target
+    Name="BuildAndEmbedLinuxNativeBackend"
+    BeforeTargets="PrepareResourceNames"
+    Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipEmbeddedLinuxNativeBackend)' != 'true' and '$(BuildLinuxNativeBackend)' == 'true'">
+    <Error
+      Condition="'$(OS)' == 'Windows_NT'"
+      Text="The Linux native hardware backend must be built on Linux. Set SkipEmbeddedLinuxNativeBackend=true for managed-only builds on Windows." />
+    <Exec
+      Command="command -v cmake &gt;/dev/null 2&gt;&amp;1"
+      IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_LinuxCMakeCheckExitCode" />
+    </Exec>
+    <Error
+      Condition="'$(_LinuxCMakeCheckExitCode)' != '0'"
+      Text="CMake is required to build the Linux native hardware backend. On Ubuntu, install the native build tools with: sudo apt install cmake build-essential" />
+    <Exec
+      Command="command -v c++ &gt;/dev/null 2&gt;&amp;1"
+      IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_LinuxCxxCheckExitCode" />
+    </Exec>
+    <Error
+      Condition="'$(_LinuxCxxCheckExitCode)' != '0'"
+      Text="No C++ compiler was found. On Ubuntu, install the native build tools with: sudo apt install build-essential" />
+    <MakeDir Directories="$(LinuxNativeAbsoluteBuildDir)" />
+    <Exec
+      Command="cmake -S &quot;$(LinuxNativeProjectDir)&quot; -B &quot;$(LinuxNativeAbsoluteBuildDir)&quot; -DCMAKE_BUILD_TYPE=$(DriverConfiguration) -DBUILD_TESTING=ON"
+      ConsoleToMsBuild="true"
+      IgnoreStandardErrorWarningFormat="true"
+      StandardErrorImportance="High"
+      StandardOutputImportance="High" />
+    <Exec
+      Command="cmake --build &quot;$(LinuxNativeAbsoluteBuildDir)&quot; --config $(DriverConfiguration)"
+      ConsoleToMsBuild="true"
+      IgnoreStandardErrorWarningFormat="true"
+      StandardErrorImportance="High"
+      StandardOutputImportance="High" />
+    <Error
+      Condition="!Exists('$(BuiltLinuxNativeLibraryPath)')"
+      Text="The Linux native hardware backend was not produced at '$(BuiltLinuxNativeLibraryPath)'." />
+    <CompressNativeFile
+      SourceFile="$(BuiltLinuxNativeLibraryPath)"
+      DestinationFile="$(LinuxNativeGzPath)" />
+    <Message
+      Text="Embedding Linux native hardware backend: $(LinuxNativeGzPath)"
+      Importance="high" />
+  </Target>
+
+  <Target
+    Name="PrepareEmbeddedDriverIntegrity"
+    Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(SkipEmbeddedNativeDriver)' != 'true'">
+    <PropertyGroup>
+      <GeneratedDriverIntegritySourcePath>$(IntermediateOutputPath)Generated\EmbeddedDriverIntegrity.g.cs</GeneratedDriverIntegritySourcePath>
+    </PropertyGroup>
+    <ItemGroup>
+      <Compile Include="$(GeneratedDriverIntegritySourcePath)">
+        <Visible>false</Visible>
+      </Compile>
+    </ItemGroup>
+  </Target>
+
+  <Target
+    Name="ReportHawkDriverSource"
+    Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(SkipEmbeddedNativeDriver)' != 'true'">
+    <Message
+      Condition="'$(DriverSourceKind)' == 'signed' and Exists('$(DriverSysPath)')"
+      Text="HAWK: Microsoft-signed driver selected: '$(DriverSysPath)'. The local build (including any test-signed driver) is not used."
+      Importance="high" />
+    <Message
+      Condition="'$(DriverSourceKind)' == 'built' and '$(RequireSignedHawkDriver)' != 'true' and Exists('$(DriverSysPath)')"
+      Text="HAWK: No Microsoft-signed driver found at '$(SignedDriverSysPath)'. Local driver selected: '$(DriverSysPath)'."
+      Importance="high" />
+  </Target>
+
+  <Target
+    Name="EmbedDriver"
+    BeforeTargets="PrepareResourceNames"
+    DependsOnTargets="ResolveProjectReferences;PrepareEmbeddedDriverIntegrity;ReportHawkDriverSource"
+    Inputs="$(DriverSysPath);@(DriverIntegrityGeneratorInput)"
+    Outputs="$(DriverGzPath);$(GeneratedDriverIntegritySourcePath)"
+    Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(SkipEmbeddedNativeDriver)' != 'true'">
+    <Error Condition="'$(RequireSignedHawkDriver)' == 'true' and !Exists('$(SignedDriverSysPath)')" Text="A signed HAWK driver is required, but '$(SignedDriverSysPath)' does not exist." />
+    <Error Condition="!Exists('$(DriverSysPath)')" Text="No HAWK driver is available for embedding. Expected signed driver '$(SignedDriverSysPath)' or build output '$(BuiltDriverSysPath)'." />
+    <MSBuild
+      Projects="$(DriverIntegrityGeneratorProjectFile)"
+      Targets="Restore"
+      Condition="!Exists('$(DriverIntegrityGeneratorAssetsFile)')"
+      BuildInParallel="false"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;PublishRuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;BlackSharpSingleFilePackage;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath"
+      Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0;RuntimeIdentifier=;PublishRuntimeIdentifier=;SelfContained=false;PublishSelfContained=false;PublishSingleFile=false;BlackSharpSingleFilePackage=false" />
+    <MSBuild
+      Projects="$(DriverIntegrityGeneratorProjectFile)"
+      Targets="Build"
+      BuildInParallel="false"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;PublishRuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;BlackSharpSingleFilePackage;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath"
+      Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0;RuntimeIdentifier=;PublishRuntimeIdentifier=;SelfContained=false;PublishSelfContained=false;PublishSingleFile=false;BlackSharpSingleFilePackage=false" />
+    <MSBuild
+      Projects="$(DriverIntegrityGeneratorProjectFile)"
+      Targets="GetTargetPath"
+      BuildInParallel="false"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;PublishRuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;BlackSharpSingleFilePackage;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath"
+      Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0;RuntimeIdentifier=;PublishRuntimeIdentifier=;SelfContained=false;PublishSelfContained=false;PublishSingleFile=false;BlackSharpSingleFilePackage=false">
+      <Output TaskParameter="TargetOutputs" ItemName="_DriverIntegrityGeneratorAssembly" />
+    </MSBuild>
+    <Error
+      Condition="'@(_DriverIntegrityGeneratorAssembly)' == ''"
+      Text="BlackSharp.Tools.DriverIntegrityGenerator.dll could not be resolved for driver hashing." />
+    <CompressNativeFile SourceFile="$(DriverSysPath)" DestinationFile="$(DriverGzPath)" />
+    <!-- A managed-only validation build may have produced this target assembly without
+         the driver resource. Touching the resource makes the next regular build
+         recompile the assembly and guarantees that HAWK.sys.gz is embedded. -->
+    <Touch Files="$(DriverGzPath)" />
+    <Exec
+      Command="dotnet &quot;@(_DriverIntegrityGeneratorAssembly)&quot; &quot;$(DriverGzPath)&quot; &quot;$(DriverSysPath)&quot; &quot;$(GeneratedDriverIntegritySourcePath)&quot;" />
+    <Touch Files="$(GeneratedDriverIntegritySourcePath)" />
+  </Target>
+
+  <UsingTask TaskName="CompressNativeFile" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceFile ParameterType="System.String" Required="true" />
+      <DestinationFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+          var destinationDirectory = Path.GetDirectoryName(DestinationFile);
+
+          if (!string.IsNullOrEmpty(destinationDirectory))
+          {
+              Directory.CreateDirectory(destinationDirectory);
+          }
+
+          using (var mutex = new System.Threading.Mutex(false, @"Local\BlackSharpDriver_CompressNativeFile"))
+          {
+              var hasMutex = false;
+
+              try
+              {
+                  try
+                  {
+                      hasMutex = mutex.WaitOne();
+                  }
+                  catch (System.Threading.AbandonedMutexException)
+                  {
+                      hasMutex = true;
+                  }
+
+                  var temporaryFile = DestinationFile + "." + System.Diagnostics.Process.GetCurrentProcess().Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp";
+
+                  try
+                  {
+                      using (var sourceStream = new FileStream(SourceFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                      {
+                          var destinationMatches = false;
+
+                          if (File.Exists(DestinationFile))
+                          {
+                              try
+                              {
+                                  using (var destinationStream = new FileStream(DestinationFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                                  using (var gzipStream = new GZipStream(destinationStream, CompressionMode.Decompress))
+                                  {
+                                      const int bufferLength = 81920;
+
+                                      var sourceBuffer      = new byte[bufferLength];
+                                      var destinationBuffer = new byte[bufferLength];
+                                      var streamsMatch      = true;
+
+                                      while (streamsMatch)
+                                      {
+                                          var sourceBytesRead      = 0;
+                                          var destinationBytesRead = 0;
+
+                                          while (sourceBytesRead < bufferLength)
+                                          {
+                                              var bytesRead = sourceStream.Read(
+                                                  sourceBuffer,
+                                                  sourceBytesRead,
+                                                  bufferLength - sourceBytesRead);
+
+                                              if (bytesRead == 0)
+                                              {
+                                                  break;
+                                              }
+
+                                              sourceBytesRead += bytesRead;
+                                          }
+
+                                          while (destinationBytesRead < bufferLength)
+                                          {
+                                              var bytesRead = gzipStream.Read(
+                                                  destinationBuffer,
+                                                  destinationBytesRead,
+                                                  bufferLength - destinationBytesRead);
+
+                                              if (bytesRead == 0)
+                                              {
+                                                  break;
+                                              }
+
+                                              destinationBytesRead += bytesRead;
+                                          }
+
+                                          if (sourceBytesRead != destinationBytesRead)
+                                          {
+                                              streamsMatch = false;
+                                              break;
+                                          }
+
+                                          if (sourceBytesRead == 0)
+                                          {
+                                              break;
+                                          }
+
+                                          for (var index = 0; index < sourceBytesRead; ++index)
+                                          {
+                                              if (sourceBuffer[index] != destinationBuffer[index])
+                                              {
+                                                  streamsMatch = false;
+                                                  break;
+                                              }
+                                          }
+                                      }
+
+                                      destinationMatches = streamsMatch;
+                                  }
+                              }
+                              catch (InvalidDataException)
+                              {
+                                  destinationMatches = false;
+                              }
+                              catch (IOException)
+                              {
+                                  destinationMatches = false;
+                              }
+                          }
+
+                          sourceStream.Position = 0;
+
+                          if (destinationMatches)
+                          {
+                              Log.LogMessage(MessageImportance.Low, $"Native file compression skipped; embedded content already matches: {SourceFile}");
+                              return true;
+                          }
+
+                          using (var destinationStream = new FileStream(temporaryFile, FileMode.Create, FileAccess.Write, FileShare.None))
+                          using (var gzipStream = new GZipStream(destinationStream, CompressionLevel.Optimal))
+                          {
+                              sourceStream.CopyTo(gzipStream);
+                          }
+                      }
+
+                      if (File.Exists(DestinationFile))
+                      {
+                          File.Delete(DestinationFile);
+                      }
+
+                      File.Move(temporaryFile, DestinationFile);
+                      File.SetLastWriteTimeUtc(DestinationFile, DateTime.UtcNow);
+
+                      Log.LogMessage(MessageImportance.High, $"Native file compressed -> {DestinationFile}");
+                  }
+                  finally
+                  {
+                      if (File.Exists(temporaryFile))
+                      {
+                          File.Delete(temporaryFile);
+                      }
+                  }
+              }
+              finally
+              {
+                  if (hasMutex)
+                  {
+                      mutex.ReleaseMutex();
+                  }
+              }
+          }
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
+  <UsingTask TaskName="CreateDkmsArchive" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceFiles ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <VersionFile ParameterType="System.String" Required="true" />
+      <DestinationFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+          var destinationDirectory = Path.GetDirectoryName(DestinationFile);
+
+          if (!string.IsNullOrEmpty(destinationDirectory))
+          {
+              Directory.CreateDirectory(destinationDirectory);
+          }
+
+          var temporaryFile = DestinationFile + "." + System.Diagnostics.Process.GetCurrentProcess().Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp";
+
+          try
+          {
+              using (var stream = new FileStream(temporaryFile, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+              using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false))
+              {
+                  var version = File.ReadAllText(VersionFile).Trim();
+
+                  var versionEntry = archive.CreateEntry("VERSION", CompressionLevel.Optimal);
+                  versionEntry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+                  using (var writer = new StreamWriter(versionEntry.Open(), new UTF8Encoding(false)))
+                  {
+                      writer.NewLine = "\n";
+                      writer.WriteLine(version);
+                  }
+
+                  foreach (var sourceFile in SourceFiles.OrderBy(item => item.GetMetadata("ArchivePath"), StringComparer.Ordinal))
+                  {
+                      var archivePath = sourceFile.GetMetadata("ArchivePath").Replace('\\', '/');
+
+                      if (string.IsNullOrWhiteSpace(archivePath) || archivePath.StartsWith("/", StringComparison.Ordinal) || archivePath.Contains("../"))
+                      {
+                          throw new InvalidDataException("Invalid DKMS archive path: " + archivePath);
+                      }
+
+                      var entry = archive.CreateEntry(archivePath, CompressionLevel.Optimal);
+                      entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+                      using (var input = new FileStream(sourceFile.ItemSpec, FileMode.Open, FileAccess.Read, FileShare.Read))
+                      using (var output = entry.Open())
+                      {
+                          input.CopyTo(output);
+                      }
+                  }
+              }
+
+              var matches = File.Exists(DestinationFile)
+                         && File.ReadAllBytes(DestinationFile).SequenceEqual(File.ReadAllBytes(temporaryFile));
+
+              if (matches)
+              {
+                  File.Delete(temporaryFile);
+              }
+              else
+              {
+                  if (File.Exists(DestinationFile))
+                  {
+                      File.Delete(DestinationFile);
+                  }
+
+                  File.Move(temporaryFile, DestinationFile);
+              }
+          }
+          finally
+          {
+              if (File.Exists(temporaryFile))
+              {
+                  File.Delete(temporaryFile);
+              }
+          }
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="VerifyPackedBlackSharpDriverResources" AfterTargets="Pack">
+    <PropertyGroup>
+      <_BlackSharpDriverPackagePath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PackageOutputPath)', '$(PackageId).$(PackageVersion).nupkg'))</_BlackSharpDriverPackagePath>
+    </PropertyGroup>
+    <MSBuild
+      Projects="$(DriverPackageVerifierProjectFile)"
+      Targets="Restore"
+      Condition="!Exists('$(DriverPackageVerifierAssetsFile)')"
+      BuildInParallel="false"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;RuntimeIdentifiers;PublishRuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;BlackSharpSingleFilePackage;NoBuild;NoRestore;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath"
+      Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0;RuntimeIdentifier=;RuntimeIdentifiers=;PublishRuntimeIdentifier=;SelfContained=false;PublishSelfContained=false;PublishSingleFile=false;BlackSharpSingleFilePackage=false" />
+    <MSBuild
+      Projects="$(DriverPackageVerifierProjectFile)"
+      Targets="Build"
+      BuildInParallel="false"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;RuntimeIdentifiers;PublishRuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;BlackSharpSingleFilePackage;NoBuild;NoRestore;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath"
+      Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0;RuntimeIdentifier=;RuntimeIdentifiers=;PublishRuntimeIdentifier=;SelfContained=false;PublishSelfContained=false;PublishSingleFile=false;BlackSharpSingleFilePackage=false" />
+    <MSBuild
+      Projects="$(DriverPackageVerifierProjectFile)"
+      Targets="GetTargetPath"
+      BuildInParallel="false"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;RuntimeIdentifiers;PublishRuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;BlackSharpSingleFilePackage;NoBuild;NoRestore;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath"
+      Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0;RuntimeIdentifier=;RuntimeIdentifiers=;PublishRuntimeIdentifier=;SelfContained=false;PublishSelfContained=false;PublishSingleFile=false;BlackSharpSingleFilePackage=false">
+      <Output TaskParameter="TargetOutputs" ItemName="_DriverPackageVerifierAssembly" />
+    </MSBuild>
+    <Error
+      Condition="'@(_DriverPackageVerifierAssembly)' == ''"
+      Text="BlackSharp.Tools.DriverPackageVerifier.dll could not be resolved for NuGet package validation." />
+    <Exec
+      Command="dotnet &quot;@(_DriverPackageVerifierAssembly)&quot; &quot;$(_BlackSharpDriverPackagePath)&quot;"
+      ConsoleToMsBuild="true"
+      CustomWarningRegularExpression="^BlackSharp.Driver package validation warning:"
+      IgnoreStandardErrorWarningFormat="true"
+      StandardErrorImportance="High"
+      StandardOutputImportance="High" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="BlackSharp.Core" Version="1.3.3" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\Assets\BlackSharpDriverLogo.png" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

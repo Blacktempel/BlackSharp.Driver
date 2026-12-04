@@ -1,0 +1,47 @@
+﻿[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%ProviderName%
+CatalogFile=HAWK.cat
+DriverVer=06/10/2026,@HAWK_VERSION@.0
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir = 13
+DriverCopyFiles = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,
+
+[SourceDisksFiles]
+HAWK.sys = 1
+
+[Manufacturer]
+%ManufacturerName%=Models,NTamd64.10.0...16299
+
+[Models.NTamd64.10.0...16299]
+%DeviceDesc%=Install,Root\HAWK
+
+[Install.NT]
+CopyFiles = DriverCopyFiles
+
+[Install.NT.Services]
+AddService = HAWK,0x00000002,ServiceInstall
+
+[DriverCopyFiles]
+HAWK.sys
+
+[ServiceInstall]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1 ; SERVICE_KERNEL_DRIVER
+StartType     = 3 ; SERVICE_DEMAND_START
+ErrorControl  = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\HAWK.sys
+
+[Strings]
+ProviderName = "Blacktempel (Florian K.)"
+ManufacturerName = "Blacktempel (Florian K.)"
+DiskName = "HAWK Install Disk"
+DeviceDesc = "HAWK Device"
+ServiceDesc = "HAWK Service"

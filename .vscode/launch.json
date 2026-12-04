@@ -1,0 +1,23 @@
+﻿{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Native: Backend smoke tests (Linux)",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "Linux: Build native backend",
+      "program": "${workspaceFolder}/BlackSharp.Driver/obj/native-linux/Debug/BlackSharp.NativeHardware.SmokeTests",
+      "cwd": "${workspaceFolder}/BlackSharp.Native.Linux",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "stopAtEntry": false,
+      "setupCommands": [
+        {
+          "description": "Enable GDB pretty printing",
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        }
+      ]
+    }
+  ]
+}
