@@ -82,11 +82,21 @@ namespace BlackSharp.Driver.Tests
                 {
                     acquired = mutex.Lock(1000);
 
-                    ready.Set();
-
-                    if (acquired)
+                    if (!acquired)
                     {
-                        release.Wait(TimeSpan.FromSeconds(30));
+                        ready.Set();
+
+                        return;
+                    }
+
+                    try
+                    {
+                        ready.Set();
+                        release.Wait();
+                    }
+                    finally
+                    {
+                        mutex.Unlock();
                     }
                 }
                 catch (Exception exception)
@@ -94,13 +104,6 @@ namespace BlackSharp.Driver.Tests
                     threadFailure = exception;
 
                     ready.Set();
-                }
-                finally
-                {
-                    if (acquired)
-                    {
-                        mutex.Unlock();
-                    }
                 }
             })
             {
@@ -127,6 +130,9 @@ namespace BlackSharp.Driver.Tests
 
                 Assert.IsTrue(holder.Join(TimeSpan.FromSeconds(10)), "The mutex holder did not exit.");
             }
+
+            // Assert
+            Assert.IsNull(threadFailure);
         }
 
         #endregion
