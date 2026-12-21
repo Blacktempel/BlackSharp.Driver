@@ -398,6 +398,7 @@ struct AmdPmtVersionLength
 
 constexpr AmdPmtVersionLength AmdPmtVersionLengths[] =
 {
+    { 0x00621202, 0x0994 },
     { 0x00620205, 0x0994 },
     { 0x00620105, 0x077C },
     { 0x005D0008, 0x0D40 },
