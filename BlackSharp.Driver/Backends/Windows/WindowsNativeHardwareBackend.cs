@@ -4,6 +4,7 @@ using BlackSharp.Core.Extensions;
 using BlackSharp.Core.Interop.Windows.Enums;
 using BlackSharp.Core.Interop.Windows.Native;
 using BlackSharp.Core.Interop.Windows.Utilities;
+using BlackSharp.Core.Security;
 using BlackSharp.Driver.API;
 using BlackSharp.Driver.Configuration;
 using BlackSharp.Driver.Devices;
@@ -14,6 +15,7 @@ using BlackSharp.Driver.Services.Windows;
 using BlackSharp.Driver.Synchronization.Windows;
 using Microsoft.Win32.SafeHandles;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Win32ErrorCodes = BlackSharp.Core.Interop.Windows.Win32ErrorCodes;
@@ -59,6 +61,26 @@ namespace BlackSharp.Driver.Backends.Windows
         private const int PathNotFound = 3;
 
         /// <summary>
+        /// The Win32 error for an unrecognized device control request.
+        /// </summary>
+        private const int InvalidFunction = 1;
+
+        /// <summary>
+        /// The Win32 error returned by older HAWK versions for a request that requires an initialized session.
+        /// </summary>
+        private const int DeviceNotReady = 21;
+
+        /// <summary>
+        /// The Win32 error for an unsupported request.
+        /// </summary>
+        private const int NotSupported = 50;
+
+        /// <summary>
+        /// The Win32 error for a busy device.
+        /// </summary>
+        private const int DeviceBusy = 170;
+
+        /// <summary>
         /// Stores the options state associated with this instance.
         /// </summary>
         private readonly DriverOptions  _options;
@@ -69,7 +91,7 @@ namespace BlackSharp.Driver.Backends.Windows
         private readonly SafeFileHandle _handle;
 
         /// <summary>
-        /// Stores the owns lifecycle state associated with this instance.
+        /// Indicates whether disposal closes the handle and can clean up the service.
         /// </summary>
         private readonly bool           _ownsLifecycle;
 
@@ -178,7 +200,7 @@ namespace BlackSharp.Driver.Backends.Windows
 
             WindowsDriverDiagnosticStore.Reset();
 
-            var driverPath  = Path.GetFullPath(options.DriverFileName);
+            var driverPath  = WindowsDriverExtraction.ResolvePath(options);
             var diagnostics = new WindowsDriverDiagnosticCollector(options, driverPath);
 
             SafeFileHandle handle = null;
@@ -189,36 +211,33 @@ namespace BlackSharp.Driver.Backends.Windows
 
             try
             {
-                // Reject an active service or endpoint.
-                DriverServiceManager.RequireStoppedOrAbsent(options.ServiceName);
-                RequireAbsentDevice(options.DevicePath);
+                using var sharedImage = TryOpenSharedDriver(options, driverPath, out handle);
 
-                DriverDevice.EnsureDriverExtractionPathIsSafe(driverPath);
-                DriverDevice.ExtractDriver(options, driverPath);
-
-                using (DriverDevice.OpenValidatedDriver(options, driverPath))
+                if (sharedImage == null)
                 {
-                    StartDriverService(options, driverPath, diagnostics, out createdService);
-                    startedService = true;
+                    WindowsDriverExtraction.PrepareDestination(driverPath);
+
+                    if (!TryStopExistingDriver(options))
+                    {
+                        throw new Win32Exception(DeviceBusy, "The active HAWK driver could not be shared. Another client is still using it.");
+                    }
+
+                    RequireAbsentDevice(options.DevicePath);
+
+                    WindowsDriverExtraction.Extract(options, driverPath);
+                    TrustedExecutablePath.EnsureTrusted(driverPath);
+
+                    using (DriverDevice.OpenValidatedDriver(options, driverPath))
+                    {
+                        StartDriverService(options, driverPath, diagnostics, out createdService);
+                        startedService = true;
+                    }
+
+                    handle = OpenDriverHandle(options.DevicePath);
                 }
-
-                // Open the kernel device name. Initialize the new handle in a separate request.
-                handle = SafeFileHandler.OpenSafeFileHandle(
-                    options.DevicePath,
-                    DesiredAccess.GenericRead | DesiredAccess.GenericWrite,
-                    FileShareMode.Read | FileShareMode.Write,
-                    IntPtr.Zero,
-                    FileCreationDisposition.OpenExisting,
-                    0,
-                    IntPtr.Zero);
-
-                if (handle.IsInvalid)
+                else
                 {
-                    var error = Marshal.GetLastWin32Error();
-
-                    throw new Win32Exception(
-                        error,
-                        $"{nameof(SafeFileHandler.OpenSafeFileHandle)} failed for {options.DevicePath}");
+                    diagnostics.CaptureDriverFile();
                 }
 
                 backend = new WindowsNativeHardwareBackend(options, handle, driverPath, true);
@@ -236,6 +255,11 @@ namespace BlackSharp.Driver.Backends.Windows
 
                 diagnostics.SetInitializationResult(initializationResult);
                 diagnostics.Complete(true, string.Empty);
+
+                if (sharedImage != null)
+                {
+                    DriverLog.Info("Initialized a separate session on the running HAWK driver.");
+                }
 
                 return true;
             }
@@ -287,6 +311,186 @@ namespace BlackSharp.Driver.Backends.Windows
         #endregion
 
         #region Private
+
+        /// <summary>
+        /// Opens a driver control handle for read and write requests.
+        /// </summary>
+        /// <param name="devicePath">The object-manager path of the control device.</param>
+        /// <returns>The opened handle.</returns>
+        /// <exception cref="Win32Exception">Windows could not open the control device.</exception>
+        private static SafeFileHandle OpenDriverHandle(string devicePath)
+        {
+            var handle = SafeFileHandler.OpenSafeFileHandle(
+                devicePath,
+                DesiredAccess.GenericRead | DesiredAccess.GenericWrite,
+                FileShareMode.Read | FileShareMode.Write,
+                IntPtr.Zero,
+                FileCreationDisposition.OpenExisting,
+                0,
+                IntPtr.Zero);
+
+            if (handle.IsInvalid)
+            {
+                var error = Marshal.GetLastWin32Error();
+
+                handle.Dispose();
+
+                throw new Win32Exception(error, $"Could not open HAWK control device '{devicePath}'.");
+            }
+
+            return handle;
+        }
+
+        /// <summary>
+        /// Opens a control handle on the running HAWK service. Pins the matching driver file for session initialization.
+        /// </summary>
+        /// <param name="options">The service, control device and embedded resource selection.</param>
+        /// <param name="driverPath">The expected absolute driver path.</param>
+        /// <param name="handle">Receives the new handle when the running service matches.</param>
+        /// <returns>The verified file stream, or <see langword="null"/> if sharing is unavailable.</returns>
+        private static FileStream TryOpenSharedDriver(DriverOptions options, string driverPath, out SafeFileHandle handle)
+        {
+            handle = null;
+
+            if (!DriverServiceManager.TryGetStatus(options.ServiceName, out var status, out _)
+             || status.CurrentState != DriverServiceManager.ServiceRunning
+             || status.ServiceType != AdvApi32.SERVICE_KERNEL_DRIVER)
+            {
+                return null;
+            }
+
+            SafeFileHandle candidate = null;
+            FileStream image         = null;
+
+            try
+            {
+                candidate = OpenDriverHandle(options.DevicePath);
+
+                var registeredPath = DriverServiceManager.GetRunningKernelDriverImagePath(options.ServiceName);
+
+                if (!WindowsDriverExtraction.MatchesRegisteredImagePath(registeredPath, driverPath))
+                {
+                    DriverLog.Info($"The running HAWK service uses a different image path: '{registeredPath}'.");
+                    return null;
+                }
+
+                TrustedExecutablePath.EnsureTrusted(driverPath);
+                image = DriverDevice.OpenValidatedDriver(options, driverPath);
+
+                using var probe = Borrow(candidate);
+
+                if (!DriverAPI.TryGetVersion(probe, out var runningVersion, out var failure))
+                {
+                    throw CreateDriverControlException("Could not read the running HAWK driver's version.", failure);
+                }
+
+                var fileVersion = FileVersionInfo.GetVersionInfo(driverPath);
+
+                if (string.IsNullOrEmpty(fileVersion.FileVersion)
+                 || runningVersion.Major != fileVersion.FileMajorPart
+                 || runningVersion.Minor != fileVersion.FileMinorPart
+                 || runningVersion.Patch != fileVersion.FileBuildPart)
+                {
+                    DriverLog.Info("The running HAWK driver's version does not match the verified driver file.");
+                    return null;
+                }
+
+                handle = candidate;
+                return image;
+            }
+            catch (Exception exception) when (exception is Win32Exception
+                or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                DriverLog.Info($"The running HAWK driver could not be verified for sharing: {exception.Message}");
+                return null;
+            }
+            finally
+            {
+                if (handle == null)
+                {
+                    candidate?.Dispose();
+                    image?.Dispose();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Requests a stop for an unused HAWK service.
+        /// </summary>
+        /// <param name="options">The service and control device to check.</param>
+        /// <returns>Whether the service is stopped or absent. A busy driver returns false.</returns>
+        /// <exception cref="Win32Exception">The service rejects the stop or its status cannot be verified.</exception>
+        private static bool TryStopExistingDriver(DriverOptions options)
+        {
+            try
+            {
+                if (DriverServiceManager.TryGetStatus(options.ServiceName, out var status, out _))
+                {
+                    if (status.CurrentState == DriverServiceManager.ServiceRunning
+                     && status.ServiceType == AdvApi32.SERVICE_KERNEL_DRIVER)
+                    {
+                        PrepareExistingDriverForStop(options.DevicePath);
+                        DriverServiceManager.StopForReplacement(options.ServiceName);
+                    }
+                    else if (status.CurrentState == DriverServiceManager.ServiceStopPending)
+                    {
+                        DriverServiceManager.StopForReplacement(options.ServiceName);
+                    }
+                }
+
+                DriverServiceManager.RequireStoppedOrAbsent(options.ServiceName);
+                return true;
+            }
+            catch (Win32Exception exception) when (exception.NativeErrorCode == DeviceBusy)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Requests idle admission control on an existing HAWK endpoint.
+        /// Legacy endpoints leave the stop decision to the SCM.
+        /// </summary>
+        /// <param name="devicePath">The object-manager path of the HAWK control device.</param>
+        /// <exception cref="Win32Exception">The endpoint cannot be identified or rejects stop preparation.</exception>
+        /// <exception cref="InvalidOperationException">The endpoint returns an invalid protocol response.</exception>
+        private static void PrepareExistingDriverForStop(string devicePath)
+        {
+            using var handle = OpenDriverHandle(devicePath);
+            using var backend = Borrow(handle);
+
+            if (!DriverAPI.TryGetVersion(backend, out _, out var versionFailure))
+            {
+                throw CreateDriverControlException($"Could not identify the active driver at '{devicePath}'.", versionFailure);
+            }
+
+            if (DriverAPI.TryPrepareForStop(backend, out var failure))
+            {
+                return;
+            }
+
+            if (failure is { NativeErrorCode: InvalidFunction or DeviceNotReady or NotSupported, IsInvalidResponse: false })
+            {
+                DriverLog.Info("The active HAWK driver does not support stop preparation. Requesting a normal SCM stop.");
+                return;
+            }
+
+            throw CreateDriverControlException(
+                $"The active HAWK driver at '{devicePath}' did not permit a stop. A hardware client may still be connected.", failure);
+        }
+
+        /// <summary>
+        /// Converts a driver control failure to an exception used by startup diagnostics.
+        /// </summary>
+        /// <param name="message">The operation that failed.</param>
+        /// <param name="failure">The control failure reported by the backend.</param>
+        /// <returns>The failure with its native error code or protocol details.</returns>
+        private static Exception CreateDriverControlException(string message, DriverIoctlFailure? failure)
+        {
+            return failure is { NativeErrorCode: > 0 } nativeFailure
+                 ? new Win32Exception(nativeFailure.NativeErrorCode, $"{message} {nativeFailure}")
+                 : new InvalidOperationException($"{message} {failure}");
+        }
 
         /// <summary>
         /// Confirms that the Windows control device is absent.
@@ -382,15 +586,26 @@ namespace BlackSharp.Driver.Backends.Windows
                 return;
             }
 
-            if (!DriverServiceManager.TryRelease(options.ServiceName, mayStop && options.StopServiceOnDispose, options.DeleteServiceOnDispose))
+            if (mayStop && options.StopServiceOnDispose)
+            {
+                if (!TryStopExistingDriver(options))
+                {
+                    return;
+                }
+
+                RequireAbsentDevice(options.DevicePath);
+            }
+
+            if (!DriverServiceManager.TryReleaseStoppedService(options.ServiceName, options.DeleteServiceOnDispose))
             {
                 DriverLog.Warn($"SCM cleanup did not complete for driver service '{options.ServiceName}'.");
 
                 return;
             }
 
-            if (options.DeleteExtractedDriverOnDispose)
+            if (options.DeleteExtractedDriverOnDispose && File.Exists(driverPath))
             {
+                TrustedExecutablePath.EnsureTrusted(driverPath);
                 DriverDevice.TryDeleteExtractedFile(driverPath);
             }
         }

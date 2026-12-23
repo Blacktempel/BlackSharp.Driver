@@ -37,6 +37,11 @@ namespace
     UNICODE_STRING g_SymbolicLinkName = RTL_CONSTANT_STRING(L"\\DosDevices\\HAWK");
 
     /// <summary>
+    /// The marker for an admitted file object that has not initialized its session.
+    /// </summary>
+    ULONG g_UninitializedFileContextMarker = 0;
+
+    /// <summary>
     /// The marker for a file object with an attached NVIDIA monitoring reference.
     /// </summary>
     ULONG g_InitializedFileContextMarker = 0;
@@ -45,6 +50,11 @@ namespace
     /// The marker for a file object that has started cleanup.
     /// </summary>
     ULONG g_ClosedFileContextMarker = 0;
+
+    /// <summary>
+    /// Sets the number of seconds before an unused stop preparation expires.
+    /// </summary>
+    constexpr uint64 StopPreparationDurationSeconds = 10;
 
     /// <summary>
     /// Identifies the HAWK device interface class published to Plug and Play consumers.
@@ -209,6 +219,106 @@ void Driver::Destroy(PDRIVER_OBJECT driver)
 
 /// <inheritdoc/>
 _Use_decl_annotations_
+NTSTATUS Driver::OpenFile(PFILE_OBJECT fileObject)
+{
+    if (instance == nullptr || fileObject == nullptr)
+    {
+        return STATUS_INVALID_DEVICE_STATE;
+    }
+
+    KeWaitForSingleObject(&instance->initializationMutex, Executive, KernelMode, FALSE, nullptr);
+
+    NTSTATUS status = STATUS_SUCCESS;
+
+    if (instance->initializationState == static_cast<LONG>(HAWKInitializationState::Unloading))
+    {
+        status = STATUS_DELETE_PENDING;
+    }
+    else if (instance->IsStopPreparationActive())
+    {
+        status = STATUS_DEVICE_BUSY;
+    }
+    else if (instance->openFileCount == MAXULONG)
+    {
+        status = STATUS_INTEGER_OVERFLOW;
+    }
+    else
+    {
+        InterlockedExchangePointer(&fileObject->FsContext, &g_UninitializedFileContextMarker);
+
+        ++instance->openFileCount;
+    }
+
+    KeReleaseMutex(&instance->initializationMutex, FALSE);
+
+    return status;
+}
+
+/// <inheritdoc/>
+_Use_decl_annotations_
+void Driver::CloseFile(PFILE_OBJECT fileObject)
+{
+    if (instance == nullptr || fileObject == nullptr)
+    {
+        return;
+    }
+
+    KeWaitForSingleObject(&instance->initializationMutex, Executive, KernelMode, FALSE, nullptr);
+
+    const auto context = InterlockedExchangePointer(&fileObject->FsContext, nullptr);
+
+    if (context == &g_UninitializedFileContextMarker
+     || context == &g_InitializedFileContextMarker
+     || context == &g_ClosedFileContextMarker)
+    {
+        --instance->openFileCount;
+    }
+
+    // Keep the stop deadline in force, after the management file closes.
+    KeReleaseMutex(&instance->initializationMutex, FALSE);
+}
+
+/// <inheritdoc/>
+_Use_decl_annotations_
+NTSTATUS Driver::PrepareForStop(PFILE_OBJECT fileObject)
+{
+    if (instance == nullptr || fileObject == nullptr)
+    {
+        return STATUS_INVALID_DEVICE_STATE;
+    }
+
+    KeWaitForSingleObject(&instance->initializationMutex, Executive, KernelMode, FALSE, nullptr);
+
+    const auto context = InterlockedCompareExchangePointer(&fileObject->FsContext, nullptr, nullptr);
+    NTSTATUS   status  = STATUS_SUCCESS;
+
+    if (instance->initializationState == static_cast<LONG>(HAWKInitializationState::Unloading))
+    {
+        status = STATUS_DELETE_PENDING;
+    }
+    else if (context != &g_UninitializedFileContextMarker)
+    {
+        status = STATUS_INVALID_DEVICE_STATE;
+    }
+    else if (instance->openFileCount != 1 || instance->IsStopPreparationActive())
+    {
+        status = STATUS_DEVICE_BUSY;
+    }
+    else
+    {
+        LARGE_INTEGER frequency = { };
+        const auto    timestamp = static_cast<uint64>(KeQueryPerformanceCounter(&frequency).QuadPart);
+
+        instance->stopPreparationDeadline = timestamp + (static_cast<uint64>(frequency.QuadPart) * StopPreparationDurationSeconds);
+    }
+
+    KeReleaseMutex(&instance->initializationMutex, FALSE);
+
+    return status;
+}
+
+/// <inheritdoc/>
+_Use_decl_annotations_
 void Driver::CleanupSession(PFILE_OBJECT fileObject)
 {
     if (instance == nullptr || fileObject == nullptr)
@@ -220,13 +330,17 @@ void Driver::CleanupSession(PFILE_OBJECT fileObject)
     // The previous marker identifies the owned reference.
     KeWaitForSingleObject(&instance->initializationMutex, Executive, KernelMode, FALSE, nullptr);
 
-    const auto previousContext = InterlockedExchangePointer(&fileObject->FsContext, &g_ClosedFileContextMarker);
-    KeReleaseMutex(&instance->initializationMutex, FALSE);
+    const auto previousContext = InterlockedCompareExchangePointer(&fileObject->FsContext, nullptr, nullptr);
 
-    if (previousContext == &g_ClosedFileContextMarker)
+    if (previousContext != &g_UninitializedFileContextMarker && previousContext != &g_InitializedFileContextMarker)
     {
+        KeReleaseMutex(&instance->initializationMutex, FALSE);
+
         return;
     }
+
+    InterlockedExchangePointer(&fileObject->FsContext, &g_ClosedFileContextMarker);
+    KeReleaseMutex(&instance->initializationMutex, FALSE);
 
     // Release per-file hardware state outside the initialization mutex.
     CpuAccess::CleanupSession(fileObject);
@@ -279,6 +393,16 @@ void Driver::InitializeForSession(PFILE_OBJECT fileObject, HAWKInitializationRes
         {
             result.Status = STATUS_FILE_CLOSED;
         }
+
+        KeReleaseMutex(&instance->initializationMutex, FALSE);
+
+        return;
+    }
+
+    if (context != &g_UninitializedFileContextMarker || instance->IsStopPreparationActive())
+    {
+        instance->CopyInitializationResult(result);
+        result.Status = context != &g_UninitializedFileContextMarker ? STATUS_INVALID_DEVICE_STATE : STATUS_DEVICE_BUSY;
 
         KeReleaseMutex(&instance->initializationMutex, FALSE);
 
@@ -435,6 +559,12 @@ bool Driver::IsInitialized()
 }
 
 /// <inheritdoc/>
+bool Driver::IsStopPreparationActive() const
+{
+    return stopPreparationDeadline != 0 && getHighResolutionTimestamp() < stopPreparationDeadline;
+}
+
+/// <inheritdoc/>
 NTSTATUS Driver::Initialize()
 {
     // Initialize the mutex that serializes deferred initialization, retries, result reads and unload.
@@ -497,8 +627,7 @@ NTSTATUS Driver::Initialize()
 
 #pragma warning(pop)
 
-    // Publish the bootstrap device before deferred subsystem initialization so its structured failure remains
-    // readable through IOCTL even when hardware-specific setup cannot complete.
+    // Publish the control device before initializing the hardware subsystems.
     status = IoCreateSymbolicLink(&g_SymbolicLinkName, &g_DeviceName);
 
     if (!NT_SUCCESS(status))
@@ -514,7 +643,7 @@ NTSTATUS Driver::Initialize()
 
     symbolicLinkCreated = true;
 
-    // Publish only the bootstrap protocol. Hardware IOCTLs remain centrally gated until initialization succeeds.
+    // Allow opens on the control device.
     deviceObject->Flags &= ~DO_DEVICE_INITIALIZING;
 
     return STATUS_SUCCESS;

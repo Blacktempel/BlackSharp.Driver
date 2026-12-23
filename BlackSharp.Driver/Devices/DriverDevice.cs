@@ -300,39 +300,6 @@ namespace BlackSharp.Driver.Devices
         }
 
         /// <summary>
-        /// Reuses a matching file or extracts the embedded driver resource.
-        /// </summary>
-        /// <param name="options">The driver resource selection.</param>
-        /// <param name="driverPath">The path of the driver file.</param>
-        /// <exception cref="InvalidOperationException">
-        /// No matching file could be reused or extracted.
-        /// </exception>
-        internal static void ExtractDriver(DriverOptions options, string driverPath)
-        {
-            if (ResourceFileExtractor.ResourceFileMatchesFilePath(driverPath, options.DriverResourceFileName))
-            {
-                TrySetHiddenAttribute(driverPath);
-
-                return;
-            }
-
-            if (ResourceFileExtractor.ExtractResourceFileToFilePath(driverPath, options.DriverResourceFileName))
-            {
-                return;
-            }
-
-            if (ResourceFileExtractor.ResourceFileMatchesFilePath(driverPath, options.DriverResourceFileName))
-            {
-                TrySetHiddenAttribute(driverPath);
-
-                return;
-            }
-
-            throw new InvalidOperationException(
-                $"Could not extract embedded driver resource '{options.DriverResourceFileName}'.");
-        }
-
-        /// <summary>
         /// Attempts to delete extracted file.
         /// </summary>
         /// <param name="filePath">The file path used by the operation.</param>
@@ -360,8 +327,6 @@ namespace BlackSharp.Driver.Devices
         /// <returns>A stream that keeps the driver file stable during startup.</returns>
         internal static FileStream OpenValidatedDriver(DriverOptions options, string driverPath)
         {
-            EnsureDriverExtractionPathIsSafe(driverPath);
-
             var stream = new FileStream(
                 driverPath,
                 FileMode.Open,
@@ -420,30 +385,6 @@ namespace BlackSharp.Driver.Devices
         }
 
         /// <summary>
-        /// Rejects a driver target reached through a file-system reparse point.
-        /// </summary>
-        /// <param name="filePath">The extracted driver path used by the operation.</param>
-        internal static void EnsureDriverExtractionPathIsSafe(string filePath)
-        {
-            var fullPath = Path.GetFullPath(filePath);
-            var fileInfo = new FileInfo(fullPath);
-
-            if (fileInfo.Exists && (fileInfo.Attributes & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new InvalidOperationException($"The driver path '{fullPath}' is a reparse point.");
-            }
-
-            for (var directory = fileInfo.Directory; directory != null; directory = directory.Parent)
-            {
-                if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    throw new InvalidOperationException(
-                        $"The driver path '{fullPath}' traverses reparse point '{directory.FullName}'.");
-                }
-            }
-        }
-
-        /// <summary>
         /// Computes hash.
         /// </summary>
         /// <param name="filePath">The file path used by the operation.</param>
@@ -497,22 +438,6 @@ namespace BlackSharp.Driver.Devices
             return character >= '0' && character <= '9'
                 || character >= 'A' && character <= 'F'
                 || character >= 'a' && character <= 'f';
-        }
-
-        /// <summary>
-        /// Attempts to set hidden attribute.
-        /// </summary>
-        /// <param name="filePath">The file path used by the operation.</param>
-        private static void TrySetHiddenAttribute(string filePath)
-        {
-            try
-            {
-                File.SetAttributes(filePath, File.GetAttributes(filePath) | FileAttributes.Hidden);
-            }
-            catch
-            {
-                // Attribute cleanup is best-effort only.
-            }
         }
 
         /// <summary>

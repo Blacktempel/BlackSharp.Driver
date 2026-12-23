@@ -72,11 +72,12 @@ namespace
     /// <returns>
     /// <see langword="true"/> when the requested condition is satisfied; otherwise, <see langword="false"/>.
     /// </returns>
-    bool IsBootstrapIoctl(ULONG code)
+    bool IsIoctlAllowedBeforeSessionInitialization(ULONG code)
     {
         return code == IOCTL_HAWK_ECHO
             || code == IOCTL_HAWK_GET_VERSION
-            || code == IOCTL_HAWK_INITIALIZE;
+            || code == IOCTL_HAWK_INITIALIZE
+            || code == IOCTL_HAWK_PREPARE_FOR_STOP;
     }
 
     /// <summary>
@@ -233,12 +234,11 @@ NTSTATUS Device::DispatchCreate(PDEVICE_OBJECT device, PIRP irp)
 {
     UNREFERENCED_PARAMETER(device);
 
-    // Every file handle starts as a bootstrap handle and must explicitly complete IOCTL_HAWK_INITIALIZE before any
-    // hardware request is accepted.
-    irp->IoStatus.Status      = STATUS_SUCCESS;
-    irp->IoStatus.Information = 0;
+    // A successful open registers the file object with an uninitialized session.
+    const auto status = Driver::OpenFile(IoGetCurrentIrpStackLocation(irp)->FileObject);
 
-    const auto status = irp->IoStatus.Status;
+    irp->IoStatus.Status      = status;
+    irp->IoStatus.Information = 0;
 
     IoCompleteRequest(irp, IO_NO_INCREMENT);
 
@@ -250,6 +250,8 @@ _Use_decl_annotations_
 NTSTATUS Device::DispatchClose(PDEVICE_OBJECT device, PIRP irp)
 {
     UNREFERENCED_PARAMETER(device);
+
+    Driver::CloseFile(IoGetCurrentIrpStackLocation(irp)->FileObject);
 
     irp->IoStatus.Status      = STATUS_SUCCESS;
     irp->IoStatus.Information = 0;
@@ -310,9 +312,9 @@ NTSTATUS Device::DispatchIoctl(PDEVICE_OBJECT device, PIRP irp)
 
     irp->IoStatus.Information = 0;
 
-    // Only the versioned bootstrap protocol is reachable before initialization. Requiring a marked file object also
-    // prevents a handle opened before initialization from bypassing its per-handle NVIDIA session attachment.
-    if (!IsBootstrapIoctl(code)
+    // Allow basic control requests before initialization.
+    // Hardware requests require an initialized session on the requesting file object.
+    if (!IsIoctlAllowedBeforeSessionInitialization(code)
      && (!Driver::IsInitialized() || !Driver::HasInitializedSession(fileObject)))
     {
         irp->IoStatus.Status = STATUS_DEVICE_NOT_READY;
@@ -391,6 +393,24 @@ NTSTATUS Device::DispatchIoctl(PDEVICE_OBJECT device, PIRP irp)
             // guarantees that user mode receives the original NTSTATUS and failed stage.
             irp->IoStatus.Information = sizeof(HAWKInitializationResult);
             irp->IoStatus.Status      = STATUS_SUCCESS;
+        } break;
+        case IOCTL_HAWK_PREPARE_FOR_STOP:
+        {
+            if (inputLength != 0 || outputLength != 0 || fileObject == nullptr)
+            {
+                irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
+                break;
+            }
+
+            if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+            {
+                irp->IoStatus.Status = STATUS_INVALID_DEVICE_STATE;
+                break;
+            }
+
+            const auto accessStatus = DriverAccessPolicy::ValidateIoctlAccess(irp, FILE_READ_ACCESS | FILE_WRITE_ACCESS);
+
+            irp->IoStatus.Status = NT_SUCCESS(accessStatus) ? Driver::PrepareForStop(fileObject) : accessStatus;
         } break;
         case IOCTL_HAWK_HARDWARE_ACCESS:
         {

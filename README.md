@@ -73,10 +73,10 @@ depending on the requested operation.
 ### Windows
 
 HAWK exposes a versioned IOCTL interface for hardware monitoring and control.
-`DriverDevice.TryOpen()` extracts the driver, verifies that it matches the
-embedded payload, installs and starts the service, then initializes the device
-handle. Disposal can stop the service, remove it and delete the extracted
-driver; each cleanup step is configurable through `DriverOptions`.
+`DriverDevice.TryOpen()` reuses a compatible running service or starts the
+verified embedded driver. Each client initializes its own device session.
+After the last client closes, `DriverOptions` controls service cleanup and
+removal of the extracted driver.
 
 Production distributions should use a properly signed HAWK binary. See
 [`HAWK/TestSigning.md`](HAWK/TestSigning.md) for development and

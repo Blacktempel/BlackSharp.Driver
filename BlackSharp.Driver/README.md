@@ -113,12 +113,20 @@ The application or service host is responsible for arranging elevation.
 
 ### Windows
 
-On Windows, the library extracts `HAWK.sys`, verifies that it matches the
-embedded payload and checks the expected hash. It starts the HAWK service
-from the verified file and initializes the control device.
+Windows applications can share a compatible running HAWK service. The
+configured service path must match the expected extraction path. The file at
+that path must be trusted and match the embedded payload. The running driver
+must report the expected version. Each client opens its own handle and
+initializes its own session.
 
-The library requires a fresh driver start. If HAWK is already active, close
-the other HAWK application or wait for the service to stop before retrying.
+If the running driver cannot be reused, the library can replace it once it is
+idle. HAWK has a stop-preparation command, which must be used when closing it.
+HAWK's stop preparation rejects the request if another device handle is
+open.
+
+Disposing a device closes that client's session. After the last client closes,
+the library can stop the service, remove its registration and/or delete the
+extracted file according to `DriverOptions`.
 
 ### Linux
 

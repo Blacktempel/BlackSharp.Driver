@@ -27,6 +27,15 @@ namespace BlackSharp.Driver.Configuration
         public string DevicePath { get; internal set; } = @"\\?\GLOBALROOT\Device\HAWK";
 
         /// <summary>
+        /// Gets or sets the absolute local directory for the extracted Windows driver.
+        /// </summary>
+        /// <remarks>
+        /// A null value selects the BlackSharp\HAWK directory under CommonApplicationData.
+        /// This requires administrator privileges.
+        /// </remarks>
+        public string DriverExtractionDirectory { get; set; }
+
+        /// <summary>
         /// Gets or sets the driver file name.
         /// </summary>
         public string DriverFileName { get; internal set; } = "HAWK.sys";

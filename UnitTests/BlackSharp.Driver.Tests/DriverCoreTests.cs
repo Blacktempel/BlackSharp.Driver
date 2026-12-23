@@ -1,5 +1,7 @@
 ﻿// SPDX-License-Identifier: MPL-2.0
 
+using BlackSharp.Core.Interop.Windows.Enums;
+using BlackSharp.Core.Interop.Windows.Native;
 using BlackSharp.Core.Logging;
 using BlackSharp.Core.Security.Cryptography;
 using BlackSharp.Core.Utilities;
@@ -427,46 +429,42 @@ namespace BlackSharp.Driver.Tests
         }
 
         /// <summary>
-        /// Verifies the complete managed driver extraction and validation boundary.
+        /// Verifies that the image validator opens an exact copy of the embedded driver.
         /// </summary>
         [TestMethod]
-        public void DriverExtractionProducesAndValidatesEmbeddedPayload()
+        public void DriverImageValidationRequiresTheEmbeddedPayload()
         {
             if (!PlatformOperatingSystem.IsWindows())
             {
                 return;
             }
 
+            // Arrange
             var directory = Path.Combine(Path.GetTempPath(), "BlackSharp.Driver.Extraction.Tests", Guid.NewGuid().ToString("N"));
             var filePath  = Path.Combine(directory, "HAWK.sys");
+
+            var options = new DriverOptions();
+
+            var missing = new DriverOptions
+            {
+                DriverResourceFileName = "missing-resource.gz",
+                ExpectedDriverHash     = string.Empty,
+            };
 
             try
             {
                 Directory.CreateDirectory(directory);
 
-                var options = new DriverOptions();
+                Assert.IsTrue(ResourceFileExtractor.ExtractResourceFileToFilePath(filePath, options.DriverResourceFileName));
 
-                DriverDevice.EnsureDriverExtractionPathIsSafe(filePath);
-                DriverDevice.ExtractDriver(options, filePath);
-                DriverDevice.ExtractDriver(options, filePath);
-
+                // Act and assert
                 using (var stream = DriverDevice.OpenValidatedDriver(options, filePath))
                 {
                     Assert.IsTrue(stream.Length > 0);
                     Assert.AreEqual(0, stream.Position);
                 }
 
-                DriverDevice.TryDeleteExtractedFile(filePath);
-
-                Assert.IsFalse(File.Exists(filePath));
-
-                var missing = new DriverOptions
-                {
-                    DriverResourceFileName = "missing-resource.gz",
-                    ExpectedDriverHash      = string.Empty,
-                };
-
-                Assert.ThrowsExactly<InvalidOperationException>(() => DriverDevice.ExtractDriver(missing, filePath));
+                Assert.ThrowsExactly<InvalidOperationException>(() => DriverDevice.OpenValidatedDriver(missing, filePath));
             }
             finally
             {
@@ -604,6 +602,59 @@ namespace BlackSharp.Driver.Tests
             Assert.AreEqual(result.Status, actual.Status);
             Assert.AreEqual(result.Status, failure?.DeviceStatusCode);
             Assert.AreEqual(failure, backend.LastIoctlFailure);
+        }
+
+        /// <summary>
+        /// Verifies that stop preparation uses an empty request with an empty response.
+        /// </summary>
+        [TestMethod]
+        public void PrepareForStopSendsTheExpectedControlRequest()
+        {
+            // Arrange
+            using var backend = new StopPreparationBackend(0, 0);
+
+            var expectedControlCode = Kernel32.CtlCode(
+                InteropConstants.HAWK_DEVICE_TYPE,
+                InteropConstants.HAWK_IOCTL_CORE_BASE + 0x04,
+                IoControlMethod.Buffered,
+                IoControlAccess.Read | IoControlAccess.Write);
+
+            // Act
+            var prepared = DriverAPI.TryPrepareForStop(backend, out var failure);
+
+            // Assert
+            Assert.IsTrue(prepared);
+            Assert.IsNull(failure);
+
+            Assert.AreEqual(expectedControlCode, backend.ControlCode);
+            Assert.IsTrue(backend.HadEmptyBuffers);
+        }
+
+        /// <summary>
+        /// Verifies that stop preparation rejects failed or malformed responses.
+        /// </summary>
+        /// <param name="errorCode">The native error returned by the test backend.</param>
+        /// <param name="bytesReturned">The response size returned by the test backend.</param>
+        /// <param name="invalidResponse">Whether the API should report an invalid response.</param>
+        [TestMethod]
+        [DataRow(21 , 0u, false)]
+        [DataRow(170, 0u, false)]
+        [DataRow(0  , 1u, true )]
+        public void PrepareForStopRejectsFailedOrMalformedResponses(int errorCode, uint bytesReturned, bool invalidResponse)
+        {
+            // Arrange
+            using var backend = new StopPreparationBackend(errorCode, bytesReturned);
+
+            // Act
+            var prepared = DriverAPI.TryPrepareForStop(backend, out var failure);
+
+            // Assert
+            Assert.IsFalse(prepared);
+            Assert.IsNotNull(failure);
+
+            Assert.AreEqual(errorCode      , failure.Value.NativeErrorCode  );
+            Assert.AreEqual(bytesReturned  , failure.Value.BytesReturned    );
+            Assert.AreEqual(invalidResponse, failure.Value.IsInvalidResponse);
         }
 
         /// <summary>
@@ -1002,6 +1053,93 @@ namespace BlackSharp.Driver.Tests
                 bytesReturned = size;
 
                 return true;
+            }
+
+            /// <inheritdoc/>
+            public override void Dispose()
+            {
+            }
+
+            #endregion
+        }
+
+        /// <summary>
+        /// Records the stop preparation request and returns a configured result.
+        /// </summary>
+        private sealed class StopPreparationBackend : SimulatedHardwareBackend
+        {
+            #region Constructor
+
+            /// <summary>
+            /// Sets the result returned by this backend.
+            /// </summary>
+            /// <param name="errorCode">The native error code for the request.</param>
+            /// <param name="bytesReturned">The reported number of output bytes.</param>
+            public StopPreparationBackend(int errorCode, uint bytesReturned)
+            {
+                _errorCode     = errorCode;
+                _bytesReturned = bytesReturned;
+            }
+
+            #endregion
+
+            #region Fields
+
+            /// <summary>
+            /// The native error reported to the caller.
+            /// </summary>
+            private readonly int  _errorCode;
+
+            /// <summary>
+            /// The number of output bytes reported to the caller.
+            /// </summary>
+            private readonly uint _bytesReturned;
+
+            #endregion
+
+            #region Properties
+
+            /// <inheritdoc/>
+            public override bool IsAvailable => true;
+
+            /// <inheritdoc/>
+            public override string ExtractedFilePath => string.Empty;
+
+            /// <summary>
+            /// Gets the control code received by this backend.
+            /// </summary>
+            public uint ControlCode { get; private set; }
+
+            /// <summary>
+            /// Gets whether the request supplied no input or output buffer.
+            /// </summary>
+            public bool HadEmptyBuffers { get; private set; }
+
+            #endregion
+
+            #region Public
+
+            /// <inheritdoc/>
+            public override bool TryControl(
+                uint controlCode,
+                IntPtr inputBuffer,
+                uint inputBufferSize,
+                IntPtr outputBuffer,
+                uint outputBufferSize,
+                out uint bytesReturned,
+                out int errorCode)
+            {
+                ControlCode     = controlCode;
+
+                HadEmptyBuffers = inputBuffer == IntPtr.Zero
+                               && inputBufferSize == 0
+                               && outputBuffer == IntPtr.Zero
+                               && outputBufferSize == 0;
+
+                bytesReturned   = _bytesReturned;
+                errorCode       = _errorCode;
+
+                return errorCode == 0;
             }
 
             /// <inheritdoc/>

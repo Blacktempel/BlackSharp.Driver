@@ -57,6 +57,15 @@ namespace BlackSharp.Driver.API
             IoControlAccess.Read | IoControlAccess.Write);
 
         /// <summary>
+        /// Identifies the request that reserves an idle Windows driver for stopping.
+        /// </summary>
+        private static readonly uint IOCTL_HAWK_PREPARE_FOR_STOP = Kernel32.CtlCode(
+            InteropConstants.HAWK_DEVICE_TYPE,
+            InteropConstants.HAWK_IOCTL_CORE_BASE + 0x04,
+            IoControlMethod.Buffered,
+            IoControlAccess.Read | IoControlAccess.Write);
+
+        /// <summary>
         /// Identifies the SMB GET device I/O control code.
         /// </summary>
         private static readonly uint IOCTL_SMB_GET = Kernel32.CtlCode(
@@ -243,6 +252,29 @@ namespace BlackSharp.Driver.API
             }
 
             failure = null;
+            return true;
+        }
+
+        /// <summary>
+        /// Requests Windows driver stop preparation through an uninitialized control handle.
+        /// </summary>
+        /// <param name="backend">The Windows backend for the control handle.</param>
+        /// <param name="failure">Receives the request failure or <see langword="null"/> on success.</param>
+        /// <returns>Whether the driver accepted the stop preparation.</returns>
+        internal static bool TryPrepareForStop(NativeHardwareBackend backend, out DriverIoctlFailure? failure)
+        {
+            if (!backend.TryControlObserved(
+                IOCTL_HAWK_PREPARE_FOR_STOP, IntPtr.Zero, 0, IntPtr.Zero, 0, out var bytesReturned, out _, out failure))
+            {
+                return false;
+            }
+
+            if (bytesReturned != 0)
+            {
+                failure = backend.ReportInvalidIoctlResponse(IOCTL_HAWK_PREPARE_FOR_STOP, 0, 0, bytesReturned);
+                return false;
+            }
+
             return true;
         }
 

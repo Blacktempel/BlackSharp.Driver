@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: MPL-2.0
 
+using BlackSharp.Core.Interop.Windows.Structures;
 using BlackSharp.Driver.Interop.Platform.Windows.Structures;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -24,9 +25,14 @@ namespace BlackSharp.Driver.Services.Windows
         private const uint ServiceStopped = 1;
 
         /// <summary>
+        /// Identifies the service state during a stop.
+        /// </summary>
+        internal const uint ServiceStopPending = 3;
+
+        /// <summary>
         /// Identifies a running service that can accept a stop request.
         /// </summary>
-        private const uint ServiceRunning = 4;
+        internal const uint ServiceRunning = 4;
 
         /// <summary>
         /// Requests the current status from the service control manager.
@@ -52,6 +58,16 @@ namespace BlackSharp.Driver.Services.Windows
         /// Indicates that the SCM has scheduled the service for deletion.
         /// </summary>
         private const int ServiceMarkedForDelete = 1072;
+
+        /// <summary>
+        /// Identifies a successful SCM query that supplied invalid configuration data.
+        /// </summary>
+        private const int InvalidConfigurationData = 13;
+
+        /// <summary>
+        /// Specifies the maximum configuration buffer size supported by QueryServiceConfigW.
+        /// </summary>
+        private const int ServiceConfigurationBufferSize = 8192;
 
         /// <summary>
         /// Limits retries for a registration pending deletion.
@@ -111,6 +127,134 @@ namespace BlackSharp.Driver.Services.Windows
         }
 
         /// <summary>
+        /// Reads the configured binary path for a running kernel driver service.
+        /// </summary>
+        /// <param name="serviceName">The driver's service name.</param>
+        /// <returns>The binary path string reported by the service control manager.</returns>
+        /// <exception cref="Win32Exception">The service state or configuration cannot be verified.</exception>
+        internal static string GetRunningKernelDriverImagePath(string serviceName)
+        {
+            var scm = AdvApi32.OpenSCManager(null, null, AdvApi32.SC_MANAGER_CONNECT);
+
+            if (scm == IntPtr.Zero)
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenSCManager failed during driver configuration query.");
+            }
+
+            try
+            {
+                var service = AdvApi32.OpenService(scm, serviceName,
+                    AdvApi32.SERVICE_QUERY_CONFIG | AdvApi32.SERVICE_QUERY_STATUS | ServiceInterrogateAccess);
+
+                if (service == IntPtr.Zero)
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"Could not open driver service '{serviceName}' for query.");
+                }
+
+                try
+                {
+                    RequireRunningKernelDriver(serviceName, service);
+                    var binaryPath = ReadConfiguredBinaryPath(serviceName, service);
+                    RequireRunningKernelDriver(serviceName, service);
+
+                    return binaryPath;
+                }
+                finally
+                {
+                    AdvApi32.CloseServiceHandle(service);
+                }
+            }
+            finally
+            {
+                AdvApi32.CloseServiceHandle(scm);
+            }
+        }
+
+        /// <summary>
+        /// Stops an existing kernel driver service.
+        /// </summary>
+        /// <param name="serviceName">The driver's service name.</param>
+        /// <exception cref="Win32Exception">The service type or stopped state cannot be confirmed.</exception>
+        internal static void StopForReplacement(string serviceName)
+        {
+            var scm = AdvApi32.OpenSCManager(null, null, AdvApi32.SC_MANAGER_CONNECT);
+
+            if (scm == IntPtr.Zero)
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenSCManager failed during driver replacement.");
+            }
+
+            try
+            {
+                var service = AdvApi32.OpenService(scm, serviceName,
+                    AdvApi32.SERVICE_QUERY_STATUS | AdvApi32.SERVICE_STOP | ServiceInterrogateAccess);
+
+                if (service == IntPtr.Zero)
+                {
+                    var error = Marshal.GetLastWin32Error();
+
+                    if (error == Win32ErrorCodes.ServiceDoesNotExist)
+                    {
+                        return;
+                    }
+
+                    throw new Win32Exception(error, $"Could not open driver service '{serviceName}' for replacement.");
+                }
+
+                try
+                {
+                    if (!TryGetStatus(service, out var status, out var error))
+                    {
+                        throw new Win32Exception(error, $"Could not verify the state of driver service '{serviceName}'.");
+                    }
+
+                    if (status.ServiceType != AdvApi32.SERVICE_KERNEL_DRIVER)
+                    {
+                        throw new Win32Exception(ServiceInvalidControl,
+                            $"Service '{serviceName}' is not a kernel driver service.");
+                    }
+
+                    switch (status.CurrentState)
+                    {
+                        case ServiceStopped:
+                        {
+                            return;
+                        }
+                        case ServiceStopPending:
+                        {
+                            if (WaitForStoppedService(service, true, out error))
+                            {
+                                return;
+                            }
+                        } break;
+                        case ServiceRunning:
+                        {
+                            if (TryStop(service, out error))
+                            {
+                                return;
+                            }
+                        } break;
+                        default:
+                        {
+                            throw new Win32Exception(ServiceCannotAcceptControl,
+                                $"Driver service '{serviceName}' cannot be stopped for replacement in state {status.CurrentState}.");
+                        }
+                    }
+
+                    throw new Win32Exception(error, $"Could not stop driver service '{serviceName}' for replacement.");
+                }
+                finally
+                {
+                    AdvApi32.CloseServiceHandle(service);
+                }
+            }
+            finally
+            {
+                AdvApi32.CloseServiceHandle(scm);
+            }
+        }
+
+        /// <summary>
         /// Registers or updates a stopped kernel driver service. Starts that service.
         /// </summary>
         /// <param name="serviceName">The service's internal name.</param>
@@ -155,13 +299,12 @@ namespace BlackSharp.Driver.Services.Windows
         }
 
         /// <summary>
-        /// Confirms that the service is stopped or absent. Optionally requests a stop or deletes the stopped registration.
+        /// Confirms that the service is stopped or absent. Optionally deletes the stopped registration.
         /// </summary>
         /// <param name="serviceName">The service's internal name.</param>
-        /// <param name="stopService">Whether to request a service stop.</param>
         /// <param name="deleteService">Whether to delete a stopped service registration.</param>
         /// <returns>Whether the service is stopped or absent and any requested deletion succeeded.</returns>
-        internal static bool TryRelease(string serviceName, bool stopService, bool deleteService)
+        internal static bool TryReleaseStoppedService(string serviceName, bool deleteService)
         {
             var scm = AdvApi32.OpenSCManager(null, null, AdvApi32.SC_MANAGER_CONNECT);
             if (scm == IntPtr.Zero)
@@ -172,11 +315,6 @@ namespace BlackSharp.Driver.Services.Windows
             try
             {
                 var access = AdvApi32.SERVICE_QUERY_STATUS | ServiceInterrogateAccess;
-
-                if (stopService)
-                {
-                    access |= AdvApi32.SERVICE_STOP;
-                }
 
                 if (deleteService)
                 {
@@ -192,9 +330,7 @@ namespace BlackSharp.Driver.Services.Windows
 
                 try
                 {
-                    var stopped = stopService ? TryStop(service) : IsStopped(service);
-
-                    if (!stopped)
+                    if (!IsStopped(service))
                     {
                         return false;
                     }
@@ -262,6 +398,66 @@ namespace BlackSharp.Driver.Services.Windows
         #endregion
 
         #region Private
+
+        /// <summary>
+        /// Requires the open service to report a running kernel driver state.
+        /// </summary>
+        /// <param name="serviceName">The driver's service name.</param>
+        /// <param name="service">The open SCM service handle.</param>
+        /// <exception cref="Win32Exception">The service cannot confirm that it is a running kernel driver.</exception>
+        private static void RequireRunningKernelDriver(string serviceName, IntPtr service)
+        {
+            if (!TryGetStatus(service, out var status, out var error))
+            {
+                throw new Win32Exception(error, $"Could not verify the state of driver service '{serviceName}'.");
+            }
+
+            if (status.ServiceType != AdvApi32.SERVICE_KERNEL_DRIVER)
+            {
+                throw new Win32Exception(error != 0 ? error : ServiceInvalidControl,
+                    $"Service '{serviceName}' is not a kernel driver service.");
+            }
+
+            if (status.CurrentState != ServiceRunning)
+            {
+                throw new Win32Exception(error != 0 ? error : Win32ErrorCodes.ServiceNotActive,
+                    $"Driver service '{serviceName}' is not running.");
+            }
+        }
+
+        /// <summary>
+        /// Copies the configured binary path from the service configuration buffer.
+        /// </summary>
+        /// <param name="serviceName">The driver's service name.</param>
+        /// <param name="service">The open SCM service handle.</param>
+        /// <returns>The configured path as returned by the SCM.</returns>
+        /// <exception cref="Win32Exception">The configuration query fails or the result is invalid.</exception>
+        private static string ReadConfiguredBinaryPath(string serviceName, IntPtr service)
+        {
+            var buffer = Marshal.AllocHGlobal(ServiceConfigurationBufferSize);
+
+            try
+            {
+                if (!AdvApi32.QueryServiceConfig(service, buffer, ServiceConfigurationBufferSize, out _))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"Could not query driver service '{serviceName}' configuration.");
+                }
+
+                var configuration = Marshal.PtrToStructure<ServiceConfigurationHeader>(buffer);
+                var binaryPath    = Marshal.PtrToStringUni(configuration.BinaryPathName);
+
+                if (configuration.ServiceType != AdvApi32.SERVICE_KERNEL_DRIVER || string.IsNullOrWhiteSpace(binaryPath))
+                {
+                    throw new Win32Exception(InvalidConfigurationData, $"Service '{serviceName}' has no usable kernel driver binary path.");
+                }
+
+                return binaryPath;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
 
         /// <summary>
         /// Creates or reconfigures a stopped service. Starts it on the same SCM handle.
@@ -400,10 +596,11 @@ namespace BlackSharp.Driver.Services.Windows
         /// Requests a stop and checks the resulting driver state.
         /// </summary>
         /// <param name="service">The open service handle.</param>
+        /// <param name="error">Receives the Win32 error if the stop fails.</param>
         /// <returns>Whether the service is stopped.</returns>
-        private static bool TryStop(IntPtr service)
+        private static bool TryStop(IntPtr service, out int error)
         {
-            var stopRequested = TryControlService(service, AdvApi32.SERVICE_CONTROL_STOP, out var status, out var error);
+            var stopRequested = TryControlService(service, AdvApi32.SERVICE_CONTROL_STOP, out var status, out error);
 
             if (error == Win32ErrorCodes.ServiceNotActive || (stopRequested && status.CurrentState == ServiceStopped))
             {
@@ -415,7 +612,7 @@ namespace BlackSharp.Driver.Services.Windows
                 return false;
             }
 
-            return WaitForStoppedService(service, stopRequested);
+            return WaitForStoppedService(service, stopRequested, out error);
         }
 
         /// <summary>
@@ -433,16 +630,17 @@ namespace BlackSharp.Driver.Services.Windows
         /// Polls the service control manager for a completed driver stop.
         /// </summary>
         /// <param name="service">The open service handle.</param>
-        /// <param name="stopRequested">Whether a stop control has already been accepted.</param>
+        /// <param name="stopRequested">Whether a stop was accepted or is pending.</param>
+        /// <param name="error">Receives the Win32 error if the service does not stop.</param>
         /// <returns>Whether the SCM reported a stopped or inactive service.</returns>
-        private static bool WaitForStoppedService(IntPtr service, bool stopRequested)
+        private static bool WaitForStoppedService(IntPtr service, bool stopRequested, out int error)
         {
             var stopwatch = Stopwatch.StartNew();
 
             // Read the service state on each poll. Request a stop if the service becomes ready for one.
             while (stopwatch.ElapsedMilliseconds < StopTimeoutMilliseconds)
             {
-                if (!TryGetStatus(service, out var serviceStatus, out var error))
+                if (!TryGetStatus(service, out var serviceStatus, out error))
                 {
                     return false;
                 }
@@ -454,6 +652,13 @@ namespace BlackSharp.Driver.Services.Windows
 
                 if (serviceStatus.CurrentState == ServiceRunning && !stopRequested)
                 {
+                    if (serviceStatus.ServiceType != AdvApi32.SERVICE_KERNEL_DRIVER)
+                    {
+                        error = ServiceInvalidControl;
+
+                        return false;
+                    }
+
                     stopRequested = TryControlService(service, AdvApi32.SERVICE_CONTROL_STOP, out serviceStatus, out error);
 
                     if (error == Win32ErrorCodes.ServiceNotActive || (stopRequested && serviceStatus.CurrentState == ServiceStopped))
@@ -469,6 +674,8 @@ namespace BlackSharp.Driver.Services.Windows
 
                 Thread.Sleep(StopPollIntervalMilliseconds);
             }
+
+            error = Win32ErrorCodes.Timeout;
 
             return false;
         }

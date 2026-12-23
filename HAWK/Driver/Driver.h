@@ -59,6 +59,29 @@ public:
     static void Destroy(_In_ PDRIVER_OBJECT driver);
 
     /// <summary>
+    /// Registers a newly opened file object. Its session starts uninitialized.
+    /// </summary>
+    /// <param name="fileObject">The file object receiving the open request.</param>
+    /// <returns>Success or the status that rejected the open.</returns>
+    _IRQL_requires_(PASSIVE_LEVEL)
+    static NTSTATUS OpenFile(_In_ PFILE_OBJECT fileObject);
+
+    /// <summary>
+    /// Releases the open count for a file object, after outstanding requests finish.
+    /// </summary>
+    /// <param name="fileObject">The file object receiving the close request, or null.</param>
+    _IRQL_requires_(PASSIVE_LEVEL)
+    static void CloseFile(_In_opt_ PFILE_OBJECT fileObject);
+
+    /// <summary>
+    /// Temporarily blocks new opens if only the requesting file object is open.
+    /// </summary>
+    /// <param name="fileObject">The requesting file object. Its session must be uninitialized.</param>
+    /// <returns>Success or the status that rejected the preparation.</returns>
+    _IRQL_requires_(PASSIVE_LEVEL)
+    static NTSTATUS PrepareForStop(_In_ PFILE_OBJECT fileObject);
+
+    /// <summary>
     /// Marks the file session as closed. Releases its controller state and any NVIDIA monitoring reference.
     /// </summary>
     /// <param name="fileObject">The file object receiving cleanup, or null.</param>
@@ -119,6 +142,12 @@ public:
 
 private:
     /// <summary>
+    /// Checks the stop preparation duration under the initialization mutex.
+    /// </summary>
+    /// <returns>True if a stop preparation still blocks new sessions.</returns>
+    bool IsStopPreparationActive() const;
+
+    /// <summary>
     /// Singleton driver state referenced by static dispatch lifecycle entry points.
     /// </summary>
     static Driver* instance;
@@ -139,9 +168,19 @@ private:
     bool           symbolicLinkCreated = false;
 
     /// <summary>
-    /// Serializes initialization, file session marker transitions and unload cleanup.
+    /// Serializes file admission and lifecycle changes.
     /// </summary>
     KMUTEX          initializationMutex = { };
+
+    /// <summary>
+    /// Counts file objects from successful creation to close.
+    /// </summary>
+    ULONG           openFileCount = 0;
+
+    /// <summary>
+    /// Stores the performance-counter deadline for stop preparation.
+    /// </summary>
+    uint64          stopPreparationDeadline = 0;
 
     /// <summary>
     /// Stores the current initialization state.
